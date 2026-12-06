@@ -1,0 +1,25 @@
+# srcds-arm box64 profile for the Source dedicated server.
+# Installed to /etc/srcds-arm/srcds.box64rc and selected with BOX64_RCFILE by srcds-start.
+#
+# STATUS: starting point, NOT yet benchmarked. Every value here must earn its place with
+# bench/ numbers (see docs/perf/). Values that do not measurably help get removed.
+#
+# Rationale for the candidates:
+#  - srcds is a single-threaded game loop running long-lived native code with no JIT,
+#    so big blocks and aggressive CALL/RET optimisation should be safe.
+#  - SAFEFLAGS=0 skips flag tracking on CALL/RET; good for speed, the soak test must prove it is stable.
+#  - DYNACACHE keeps translated code on disk so restarts and map changes warm up faster.
+
+[srcds_linux64]
+BOX64_DYNAREC_BIGBLOCK=2
+BOX64_DYNAREC_CALLRET=1
+BOX64_DYNAREC_SAFEFLAGS=0
+BOX64_DYNAREC_FORWARD=1024
+BOX64_DYNACACHE=1
+
+[srcds_linux]
+BOX64_DYNAREC_BIGBLOCK=2
+BOX64_DYNAREC_CALLRET=1
+BOX64_DYNAREC_SAFEFLAGS=0
+BOX64_DYNAREC_FORWARD=1024
+BOX64_DYNACACHE=1

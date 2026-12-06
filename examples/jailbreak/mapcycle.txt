@@ -1,0 +1,22 @@
+// Jailbreak map rotation. Put the map file names (without .bsp) here, one per line.
+// Download the maps yourself (e.g. GameBanana) and copy the .bsp files into cstrike/maps/.
+// Check the exact file names: map versions differ (_v2, _beta7, ...). Maps that are not on the
+// server are skipped by install.sh.
+ba_iplay_jail
+ba_jail_electric_razor_v6_2012
+ba_jail_electric_vip_v2
+ba_jail_lockdown_final
+ba_jail_lunar_mkiif
+ba_jail_mars
+ba_jail_sand_v3
+jb_avalanche
+jb_carceris_final_fixed
+jb_italia_final
+jb_lego_jail_v4
+jb_minecraft_z_v5e
+jb_new_summer_v2
+jb_parabellum_xg_v1-1
+jb_skyscraper_jail_v2
+jb_space_jail_v1_fix2
+jb_spy_vs_spy_beta7
+jb_vipinthemix_v1_2

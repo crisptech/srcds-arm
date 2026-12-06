@@ -1,0 +1,42 @@
+# Secrets
+.env*
+!.env.example
+*.key
+*.pem
+*.rcon
+rcon.cfg
+srcds-arm.cfg
+credentials*
+
+# Downloaded game files, addons and tools (fetched by the scripts, never committed)
+/downloads/
+/server/
+*.tar.gz
+*.zip
+*.bsp
+*.bz2
+
+# Benchmark output (published results live in docs/perf/)
+/bench/results/
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+
+# Build output and caches
+build/
+dist/
+out/
+.cache/
+
+# Editor / OS junk
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.log
+
+# Local scratch
+/scratch/

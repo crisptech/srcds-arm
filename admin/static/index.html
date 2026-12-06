@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Server Admin</title>
+<link rel="stylesheet" href="style.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<div id="demo-banner" class="banner" hidden>Demo mode: example data, no real server is being controlled.</div>
+<header class="top">
+  <div class="brand">
+    <span class="logo" aria-hidden="true">S</span>
+    <div>
+      <div class="title" id="srv-name">Server Admin</div>
+      <div class="sub" id="srv-sub">Connecting...</div>
+    </div>
+  </div>
+  <div class="top-right">
+    <select id="instance" aria-label="Server" hidden></select>
+    <span class="pill" id="state-pill">...</span>
+  </div>
+</header>
+
+<nav class="tabs" role="tablist">
+  <button role="tab" data-tab="overview" aria-selected="true">Overview</button>
+  <button role="tab" data-tab="players">Players</button>
+  <button role="tab" data-tab="health">Health check</button>
+  <button role="tab" data-tab="console">Console</button>
+  <button role="tab" data-tab="settings">Settings</button>
+</nav>
+
+<main>
+  <div id="signin" class="card notice" hidden>
+    <h2>Not signed in</h2>
+    <p>This panel only opens through its secure sign-in link. Close this tab and double-click
+       <b>server\admin-panel.cmd</b> (server on this PC) or <b>admin\open-admin.cmd</b> (cloud server) again.</p>
+  </div>
+
+  <!-- OVERVIEW -->
+  <section id="tab-overview" class="tab">
+    <div class="grid stats">
+      <div class="card stat"><div class="label">Status</div><div class="value" id="ov-state">...</div><div class="hint" id="ov-since"></div></div>
+      <div class="card stat"><div class="label">Players</div><div class="value" id="ov-players">...</div><div class="hint" id="ov-bots"></div></div>
+      <div class="card stat"><div class="label">Map</div><div class="value small" id="ov-map">...</div><div class="hint">current map</div></div>
+      <div class="card stat"><div class="label">Server speed</div><div class="value" id="ov-fps">...</div><div class="hint" id="ov-fps-hint">updates per second (aim for 66)</div></div>
+    </div>
+
+    <div class="grid two">
+      <div class="card">
+        <h2>Power</h2>
+        <p class="muted">Restarting kicks everyone for about 30 seconds. They can reconnect right away.</p>
+        <div class="row">
+          <button class="btn primary" data-act="start">Start</button>
+          <button class="btn" data-act="restart">Restart</button>
+          <button class="btn danger" data-act="stop">Stop</button>
+        </div>
+      </div>
+      <div class="card">
+        <h2>Change map</h2>
+        <p class="muted">Everyone stays connected and loads the new map.</p>
+        <div class="row">
+          <select id="map-select" aria-label="Map"></select>
+          <button class="btn primary" id="map-go">Change map</button>
+        </div>
+      </div>
+      <div class="card">
+        <h2>Message everyone</h2>
+        <p class="muted">Shows up in the in-game chat as a message from Console.</p>
+        <div class="row">
+          <input id="say-text" maxlength="200" placeholder="Server restarts in 5 minutes">
+          <button class="btn primary" id="say-go">Send</button>
+        </div>
+      </div>
+      <div class="card">
+        <h2>Bots</h2>
+        <p class="muted">Computer players. Handy for testing; set to 0 for a real game.</p>
+        <div class="row">
+          <input id="bots-n" type="number" min="0" max="64" value="0" aria-label="Number of bots">
+          <button class="btn" id="bots-go">Set bots</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Maintenance</h2>
+      <p class="muted">These run in the background. You can keep using the panel while they work.</p>
+      <div class="row wrap">
+        <button class="btn" data-job="update" data-confirm="The server stops while game files are updated (a few minutes if Valve released an update). Continue?">Update game files</button>
+        <button class="btn" data-job="sourcemod" data-confirm="Install or upgrade SourceMod? The server restarts afterwards. Your configs are kept.">Install or upgrade SourceMod</button>
+        <button class="btn" data-job="fastdl" id="fastdl-btn">Compress maps for FastDL</button>
+        <button class="btn" id="sm-refresh">Reload plugins</button>
+      </div>
+      <pre id="job-out" class="term" hidden></pre>
+    </div>
+  </section>
+
+  <!-- PLAYERS -->
+  <section id="tab-players" class="tab" hidden>
+    <div class="card">
+      <h2>Players online</h2>
+      <p class="muted">Kick removes a player but they can rejoin. Ban keeps them out (by Steam account).</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Name</th><th class="hide-sm">Steam ID</th><th class="hide-sm">Time</th><th>Ping</th><th></th></tr></thead>
+          <tbody id="players-body"></tbody>
+        </table>
+      </div>
+      <p id="players-empty" class="muted" hidden>Nobody is playing right now.</p>
+    </div>
+  </section>
+
+  <!-- HEALTH -->
+  <section id="tab-health" class="tab" hidden>
+    <div class="card">
+      <div class="row between">
+        <div>
+          <h2>Health check</h2>
+          <p class="muted">Checks everything from the game itself to the machine and its security, and explains each result.</p>
+        </div>
+        <div class="row">
+          <button class="btn primary" id="diag-run">Run check</button>
+          <button class="btn" id="diag-report">Download report</button>
+        </div>
+      </div>
+      <div id="diag-summary" class="summary"></div>
+    </div>
+    <div id="diag-groups"></div>
+  </section>
+
+  <!-- CONSOLE -->
+  <section id="tab-console" class="tab" hidden>
+    <div class="card">
+      <div class="row between">
+        <h2>Server log</h2>
+        <label class="check"><input type="checkbox" id="log-follow" checked> Refresh every 5 s</label>
+      </div>
+      <pre id="log-out" class="term tall"></pre>
+    </div>
+    <div class="card">
+      <h2>Console command <span class="tag">advanced</span></h2>
+      <p class="muted">Runs one command on the server, like typing in the server console. Examples:
+        <code>status</code>, <code>sm plugins list</code>, <code>mp_timelimit 45</code>.</p>
+      <div class="row">
+        <input id="rcon-cmd" maxlength="500" placeholder="status" autocomplete="off" spellcheck="false">
+        <button class="btn primary" id="rcon-go">Run</button>
+      </div>
+      <pre id="rcon-out" class="term" hidden></pre>
+    </div>
+  </section>
+
+  <!-- SETTINGS -->
+  <section id="tab-settings" class="tab" hidden>
+    <div class="card">
+      <h2>Public address</h2>
+      <p class="muted">The address players use to join, for example the one playit.gg shows
+        (<code>something.ply.gg:12345</code>). The panel shows it at the top, and the Health check uses it to test
+        whether players can really reach the server.</p>
+      <div class="row">
+        <input id="public-addr" maxlength="260" placeholder="something.ply.gg:12345" spellcheck="false" autocomplete="off">
+        <button class="btn primary" id="public-save">Save</button>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Server settings (server.cfg)</h2>
+      <p class="muted">One setting per line, like <code>hostname "My Server"</code>. Lines starting with <code>//</code> are notes.
+        Saving keeps a backup of the old file. Changes apply on the next map change or restart.</p>
+      <textarea id="cfg-text" spellcheck="false" rows="18"></textarea>
+      <div class="row">
+        <button class="btn primary" id="cfg-save">Save</button>
+        <span class="muted" id="cfg-path"></span>
+      </div>
+    </div>
+    <div class="card">
+      <h2>About this server</h2>
+      <dl class="kv" id="about"></dl>
+    </div>
+  </section>
+</main>
+
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+<dialog id="ban-dialog">
+  <form method="dialog">
+    <h2>Ban <span id="ban-name"></span></h2>
+    <label>How long
+      <select id="ban-len">
+        <option value="60">1 hour</option>
+        <option value="1440">1 day</option>
+        <option value="10080">1 week</option>
+        <option value="0">Forever</option>
+      </select>
+    </label>
+    <label>Reason (shown to the player)
+      <input id="ban-reason" maxlength="80" placeholder="Breaking server rules">
+    </label>
+    <div class="row end">
+      <button class="btn" value="cancel">Cancel</button>
+      <button class="btn danger" value="ok">Ban</button>
+    </div>
+  </form>
+</dialog>
+</body>
+</html>

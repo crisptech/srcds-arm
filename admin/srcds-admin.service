@@ -1,0 +1,17 @@
+[Unit]
+Description=srcds-arm admin panel (127.0.0.1 only, reach it through an SSH tunnel)
+Documentation=https://github.com/crisptech/srcds-arm
+After=network.target
+
+[Service]
+Type=simple
+# Runs as root because it starts/stops services, reads the journal and checks the firewall.
+# It only listens on 127.0.0.1 and every API call needs the token in /etc/srcds-arm/admin.token.
+ExecStart=/usr/bin/python3 /opt/srcds-arm/admin/panel.py --bind 127.0.0.1 --port 27099
+Restart=on-failure
+RestartSec=3
+PrivateTmp=yes
+ProtectHome=yes
+
+[Install]
+WantedBy=multi-user.target

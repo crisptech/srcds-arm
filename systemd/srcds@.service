@@ -1,0 +1,28 @@
+[Unit]
+Description=srcds-arm Counter-Strike: Source server (%i)
+Documentation=https://github.com/crisptech/srcds-arm
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=srcds
+Group=srcds
+ExecStart=/opt/srcds-arm/scripts/srcds-start %i
+Restart=always
+RestartSec=5
+# The game loop is latency sensitive: give it a small priority boost.
+Nice=-5
+LimitNOFILE=65536
+TimeoutStopSec=20
+
+# Hardening
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+
+[Install]
+WantedBy=multi-user.target

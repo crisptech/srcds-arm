@@ -278,7 +278,7 @@ class Diagnostics:
                          "Your router gives this PC a local address (like 192.168.1.10). The playit tunnel points to "
                          "it, so if the router hands out a different one, players cannot get in.",
                          f"In the playit website, change the tunnel's local address to {now_ip}, then run "
-                         "windows\\setup.ps1 -Jailbreak -SkipGameUpdate. To stop it changing, give the PC a fixed "
+                         "windows\\setup.ps1 -SkipGameUpdate. To stop it changing, give the PC a fixed "
                          "address in your router (often called DHCP reservation)."))
         pl, _ = _safe(self.sys.playit_running, None)
         if pl is not None:
@@ -440,7 +440,7 @@ class Diagnostics:
                          "Set (long random password)" if pw and len(pw) >= 12 else "Missing or short",
                          "The RCON password gives full control of the game server. It is kept in "
                          "server\\rcon-password.txt: never share that file or post its contents.",
-                         "Delete server\\rcon-password.txt and run windows\\setup.ps1 -Jailbreak -SkipGameUpdate "
+                         "Delete server\\rcon-password.txt and run windows\\setup.ps1 -SkipGameUpdate "
                          "to make a new one."))
         private = self.panel_bind in ("127.0.0.1", "::1", "localhost")
         out.append(check(G, "panel", "This admin panel is private", "ok" if private else "warn",
@@ -487,11 +487,6 @@ class Diagnostics:
                          "nothing until it is fixed.",
                          "Run \"sm plugins info <number>\" in the Console page to see the error. Often the plugin "
                          "needs a newer version or another plugin it depends on.", "\n".join(bad) or pl or ""))
-        hosties = "hosties" in (pl or "").lower()
-        out.append(check(G, "jailbreak", "Jailbreak plugin (SM_Hosties)", "ok" if hosties else "info",
-                         "Loaded" if hosties else "Not installed",
-                         "Hosties adds the jailbreak rules: last requests and rebel tracking. Install it with "
-                         + ("windows\\setup.ps1 -Jailbreak." if self.win else "examples/jailbreak/install.sh.")))
         return out
 
     # ------------------------------------------------------------------

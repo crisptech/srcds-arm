@@ -212,7 +212,7 @@ class PanelHttpTest(unittest.TestCase):
         self.assertEqual(d["summary"]["fail"], 0, [c for c in d["checks"] if c["status"] == "fail"])
         ids = {c["id"] for c in d["checks"]}
         for expected in ("service", "answer", "rcon", "fps", "port_udp", "outside", "box64", "load",
-                         "memory", "disk", "sourcemod", "plugins", "jailbreak", "sshpw", "panel"):
+                         "memory", "disk", "sourcemod", "plugins", "sshpw", "panel"):
             self.assertIn(expected, ids)
         for c in d["checks"]:
             self.assertTrue(c["explain"], f"{c['id']} has no explanation")

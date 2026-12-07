@@ -243,7 +243,7 @@ class WindowsSystem:
             raise ValueError(f"no server called '{name}'")
         return {"NAME": c.get("name", "css"), "GAMEDIR": c["gamedir"], "ARCH": c.get("arch", "x86"),
                 "PORT": str(c.get("port", 27015)), "SLOTS": str(c.get("slots", 32)), "MAP": c.get("map", ""),
-                "LAN_IP": c.get("lan_ip", ""), "JAILBREAK": "1" if c.get("jailbreak") else "0",
+                "LAN_IP": c.get("lan_ip", ""),
                 "FASTDL": "0", "BOX64_PROFILE": "n/a", "PLATFORM": "windows"}
 
     def get_settings(self, name: str) -> dict:
@@ -510,8 +510,6 @@ class WindowsSystem:
         setup = Path(c.get("repo", self.dir.parent)) / "windows" / "setup.ps1"
         args = ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(setup),
                 "-Dir", str(self.dir), "-Port", str(c.get("port", 27015)), "-Slots", str(c.get("slots", 32))]
-        if c.get("jailbreak"):
-            args.append("-Jailbreak")
         if kind == "sourcemod":
             args.append("-SkipGameUpdate")
         title = "Update game files" if kind == "update" else "Install or upgrade SourceMod"

@@ -77,7 +77,7 @@ class WindowsConfigTest(unittest.TestCase):
         (game / "console.log").write_text("Server started\nError: missing sound\nAccess violation in engine.dll\n")
         (self.dir / "rcon-password.txt").write_text("abcdefghijklmnop")
         cfg = {"name": "css", "gamedir": str(self.dir / "css"), "port": 27015, "slots": 32, "map": "de_dust2",
-               "arch": "x86", "lan_ip": "192.168.1.10", "jailbreak": True}
+               "arch": "x86", "lan_ip": "192.168.1.10"}
         (self.dir / "srcds-arm.json").write_text("﻿" + json.dumps(cfg), encoding="utf-8")  # PS 5.1 writes a BOM
         self.ws = winsys.WindowsSystem(str(self.dir))
 
@@ -86,7 +86,7 @@ class WindowsConfigTest(unittest.TestCase):
 
     def test_instance_from_setup_json(self):
         inst = self.ws.instance("css")
-        self.assertEqual((inst["PORT"], inst["ARCH"], inst["LAN_IP"], inst["JAILBREAK"]), ("27015", "x86", "192.168.1.10", "1"))
+        self.assertEqual((inst["PORT"], inst["ARCH"], inst["LAN_IP"]), ("27015", "x86", "192.168.1.10"))
         self.assertEqual([i["NAME"] for i in self.ws.instances()], ["css"])
         with self.assertRaises(ValueError):
             self.ws.instance("other")

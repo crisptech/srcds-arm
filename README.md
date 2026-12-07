@@ -7,7 +7,7 @@ Valve only ships the CS:S server for x86 PCs. srcds-arm runs it on ARM through
 [box64](https://github.com/ptitSeb/box64), an x86-64 emulator, and handles all the setup that
 usually takes an afternoon of forum posts.
 
-> **Status: early (0.1.0).** The Windows setup and the jailbreak plugins run a live public server.
+> **Status: early (0.1.0).** The Windows setup runs a live public server (with a jailbreak add-on).
 > The ARM64 Linux scripts are written and unit-tested, but have not been run on a real Ampere VM
 > yet. Performance claims wait for benchmark numbers in [docs/perf/](docs/perf/README.md).
 
@@ -27,11 +27,8 @@ usually takes an afternoon of forum posts.
 - **Benchmark harness:** server FPS, CPU, RAM and boot time, as a markdown table.
 - **Admin panel** in your browser: start/stop, maps, players, kick/ban, console, settings, and a
   full health check written for people who are not server admins.
-- **Jailbreak example** ready to go: SM_Hosties, jailbreak settings, map rotation, a warden with
-  a laser for pointing, painting and marking circles, an end-of-map vote with up to 10 maps
-  and a live vote count on screen, `!rtv` to vote on a new map mid-game, `!report` with automatic evidence and Discord posting,
-  CT bans, a last-guard rule (every prisoner rebels, the last guard gets a small boost), and
-  player and map stats with an export for a website leaderboard.
+- **Add-ons:** a game mode such as a jailbreak server installs on top of srcds-arm with its own
+  installer and can start its helper programs with the server, so the toolkit itself stays generic.
 
 ## Requirements
 
@@ -145,9 +142,20 @@ docker run -d --name css --restart unless-stopped \
 Environment variables: `NAME`, `PORT`, `SLOTS`, `MAP`, `ARCH`, `BOX64_PROFILE`, `EXTRA_ARGS`,
 `RCON_PASSWORD`, and `UPDATE=1` to re-validate game files on start. The firewall is up to the host.
 
-## Jailbreak server
+## Add-ons
 
-See [examples/jailbreak](examples/jailbreak/README.md).
+srcds-arm sets up the server itself: game files, SourceMod, fast map downloads, the admin panel and
+the start script. Game modes and server-specific plugins live in their own repository and install
+on top, for example Crisp Jailbreak (a jailbreak setup with its own plugins, Discord reports and
+website stats). Re-running srcds-arm's setup never undoes an add-on:
+
+- Plugins, configs and the map cycle an add-on installs stay in place; setup only refreshes
+  SourceMod's own files and never overwrites configs.
+- On Windows, `start-server.cmd` runs every `server\start-extras\*.cmd` before it starts the game,
+  so an add-on can open its own helper windows (for example a Discord relay) with the server.
+- Setup keeps the start map when it is still on the server, else it takes the first map of the
+  map cycle, so an add-on's map cycle decides where a fresh server starts.
+- Settings an add-on stores in `server\srcds-arm.json` are kept on re-runs.
 
 ## Benchmarks
 
@@ -173,7 +181,7 @@ Takes about 35 minutes with these settings. Results and method: [docs/perf](docs
 
 ```bash
 python -m unittest discover -s tests -v     # unit tests (any OS)
-shellcheck install.sh scripts/*.sh scripts/srcds-start bench/*.sh examples/jailbreak/install.sh docker/*.sh
+shellcheck install.sh scripts/*.sh scripts/srcds-start bench/*.sh docker/*.sh
 ```
 
 ## License

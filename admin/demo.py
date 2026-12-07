@@ -1,4 +1,4 @@
-"""Demo mode: example data that behaves like a small jailbreak server, so the panel can be tried
+"""Demo mode: example data that behaves like a small community server, so the panel can be tried
 (and screenshotted, and tested) on any computer without a real server. Nothing here touches the OS."""
 
 from __future__ import annotations
@@ -33,8 +33,7 @@ class DemoSystem:
         self.active = True
         self.map = "ba_jail_electric_vip"
         self.bots = 0
-        self.cfg = ('hostname "Crisp Jailbreak | ARM test server"\nsv_region 1\nsv_lan 0\nmp_timelimit 30\n'
-                    "\n// added by srcds-arm jailbreak example\nexec jailbreak.cfg\n")
+        self.cfg = ('hostname "My CS:S server | ARM test"\nsv_region 1\nsv_lan 0\nmp_timelimit 30\n')
         self.log = [
             "Server is hibernating", "Executing dedicated server config file server.cfg",
             "VAC secure mode is activated.", "Connection to Steam servers successful.",
@@ -97,7 +96,7 @@ class DemoSystem:
 
     def query(self, port):
         self._check_up()
-        return {"name": "Crisp Jailbreak | ARM test server", "map": self.map, "folder": "cstrike",
+        return {"name": "My CS:S server | ARM test", "map": self.map, "folder": "cstrike",
                 "game": "Counter-Strike: Source", "players": len(self.players) + self.bots, "max_players": 32,
                 "bots": self.bots, "vac": True, "password": False, "version": "9540945", "ping_ms": 0.6}
 
@@ -116,7 +115,7 @@ class DemoSystem:
                         f'{p["time"]:>8} {p["ping"]:>4}    0 active {p["ip"]}:27005' for p in self.players]
                 rows += [f'#{20 + i:>6} "BOT {n}"{" " * 10}BOT                                     active'
                          for i, n in enumerate(["Gus", "Ivan", "Pat", "Rex", "Zed"][: self.bots])]
-                return STATUS_TMPL.format(host="Crisp Jailbreak | ARM test server", map=self.map, n=len(self.players),
+                return STATUS_TMPL.format(host="My CS:S server | ARM test", map=self.map, n=len(self.players),
                                           b=self.bots, slots=32, rows="\n".join(rows))
             if cmd == "stats":
                 fps = 66.6 - 0.15 * self.bots + random.uniform(-0.3, 0.2)

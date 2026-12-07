@@ -1,8 +1,10 @@
 # srcds-arm for Windows: installs a CS:S dedicated server on this PC, optionally with
-# Metamod:Source + SourceMod and the jailbreak setup (SM_Hosties, jailbreak.cfg, map cycle).
+# Metamod:Source + SourceMod, fast map downloads and the admin panel.
 # Safe to re-run: it updates/validates instead of starting over and keeps your server.cfg.
+# Add-ons (for example a jailbreak setup) install on top with their own installer and can start
+# helper programs with the server through server\start-extras\*.cmd.
 #
-#   powershell -ExecutionPolicy Bypass -File windows\setup.ps1 -Jailbreak
+#   powershell -ExecutionPolicy Bypass -File windows\setup.ps1
 #
 # No port forwarding needed when you use a tunnel such as playit.gg (see windows\README.md).
 param(
@@ -12,17 +14,12 @@ param(
     [int]$Slots = 32,
     [string]$Map = '',
     [ValidateSet('auto', 'x64', 'x86')][string]$Arch = 'auto',
-    [switch]$Jailbreak,
     [switch]$NoSourceMod,
     [switch]$SkipGameUpdate,
     # Where players download custom maps (FastDL, windows\fastdl.py). Default: this PC's LAN address,
     # which works for players on this PC and network. For everyone else use a playit TCP tunnel URL.
     # 'off' turns FastDL off. Re-runs keep the last value.
-    [string]$DownloadUrl = '',
-    # GitHub repository (owner/name, served by GitHub Pages) that gets the website's stats.json
-    # (jailbreak setup). Needs a token in server\github-token.txt. 'off' stops publishing.
-    # Re-runs keep the last value.
-    [string]$StatsRepo = ''
+    [string]$DownloadUrl = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -39,7 +36,6 @@ $Pins = @{
     SteamCmd = 'https://steamcdn-a.akamaihd.net/client/installer/steamcmd.zip'
     Mms      = 'https://mms.alliedmods.net/mmsdrop/1.12/mmsource-1.12.0-git1231-windows.zip'
     Sm       = 'https://sm.alliedmods.net/smdrop/1.12/sourcemod-1.12.0-git7264-windows.zip'
-    Hosties  = 'https://github.com/dataviruset/sm-hosties/releases/download/v2.2.0/sm-hosties-2.2.0.zip'
 }
 
 function Write-Step($msg) { Write-Host "==> $msg" -ForegroundColor Cyan }
@@ -122,18 +118,10 @@ $Exe = if ($Arch -eq 'x64') { 'srcds_win64.exe' } else { 'srcds.exe' }
 if (-not (Test-Path (Join-Path $GameDir $Exe))) { throw "$Exe not found in $GameDir" }
 Write-Step "server build: $Arch ($Exe)"
 
-# ---- 4. jailbreak ---------------------------------------------------------------
-$jbDir = Join-Path $Repo 'examples\jailbreak'
-if ($Jailbreak) {
-    if ($NoSourceMod) { throw "-Jailbreak needs SourceMod (remove -NoSourceMod)" }
-    $tmp = Expand-To (Get-File $Pins.Hosties)
-    $root = (Get-ChildItem $tmp -Recurse -Directory -Filter addons | Select-Object -First 1).Parent.FullName
-    Copy-Tree $root $Cstrike -KeepExisting @('cfg')
-    Remove-Item -Recurse -Force $tmp
-    Copy-Item -Force (Join-Path $jbDir 'cfg\jailbreak.cfg') (Join-Path $Cstrike 'cfg\jailbreak.cfg')
-    Write-Step "installed SM_Hosties 2.2.0 and jailbreak.cfg"
-
-    # Our own plugins: compiled from plugins\*.sp with the SourceMod compiler that came with SourceMod.
+# ---- 4. our plugins + start map ---------------------------------------------------------
+if (-not $NoSourceMod) {
+    # Our own plugins (plugins\*.sp, e.g. JB Downloads for per-map downloads), compiled with the
+    # SourceMod compiler that came with SourceMod.
     $scripting = Join-Path $Cstrike 'addons\sourcemod\scripting'
     $spcomp = Join-Path $scripting 'spcomp.exe'
     $built = @()
@@ -144,26 +132,22 @@ if ($Jailbreak) {
         $built += $sp.BaseName
     }
     if ($built.Count) { Write-Step "compiled plugins: $($built -join ', ')" }
+}
 
-    # Map cycle: the example list, plus maps already in the server's cycle (added with
-    # import-maps.ps1), keeping only maps that are actually on the server.
-    $present = @(); $missing = @()
-    $serverCycle = Join-Path $Cstrike 'cfg\mapcycle.txt'
-    $wanted = @(Get-Content (Join-Path $jbDir 'mapcycle.txt'))
-    if (Test-Path $serverCycle) { $wanted += @(Get-Content $serverCycle) }
-    foreach ($line in $wanted) {
+# Start map: -Map, else the last one if it is still there, else the first map of the map cycle
+# that is on the server (add-ons and import-maps.ps1 fill the cycle), else de_dust2.
+$oldJson = Join-Path $Dir 'srcds-arm.json'
+$old = $null
+if (Test-Path $oldJson) { $old = Get-Content $oldJson -Raw | ConvertFrom-Json }
+if (-not $Map -and $old -and $old.map -and ($old.map -eq 'de_dust2' -or (Test-Path (Join-Path $Cstrike "maps\$($old.map).bsp")))) {
+    $Map = $old.map
+}
+$serverCycle = Join-Path $Cstrike 'cfg\mapcycle.txt'
+if (-not $Map -and (Test-Path $serverCycle)) {
+    foreach ($line in Get-Content $serverCycle) {
         $m = ($line -split '//')[0].Trim()
-        if (-not $m -or $present -contains $m) { continue }
-        if (Test-Path (Join-Path $Cstrike "maps\$m.bsp")) { $present += $m } elseif ($missing -notcontains $m) { $missing += $m }
+        if ($m -and (Test-Path (Join-Path $Cstrike "maps\$m.bsp"))) { $Map = $m; break }
     }
-    if ($present.Count) {
-        Set-Content -Encoding ascii (Join-Path $Cstrike 'cfg\mapcycle.txt') $present
-        if (-not $Map) { $Map = $present[0] }
-        Write-Step "map cycle: $($present -join ', ')"
-    } else {
-        Write-Warn "no jailbreak maps found yet; using de_dust2 until you add some (see windows\README.md)"
-    }
-    if ($missing.Count) { Write-Warn "not on the server yet (copy the .bsp into $Cstrike\maps): $($missing -join ', ')" }
 }
 if (-not $Map) { $Map = 'de_dust2' }
 
@@ -190,20 +174,8 @@ if (-not $lan) { $lan = '<your PC LAN IP>' }
 
 # FastDL: keep the last URL unless a new one is given.
 $FastDLPort = 27080
-$oldJson = Join-Path $Dir 'srcds-arm.json'
-if (-not $DownloadUrl -and (Test-Path $oldJson)) {
-    $old = Get-Content $oldJson -Raw | ConvertFrom-Json
-    if ($old.PSObject.Properties.Name -contains 'download_url') { $DownloadUrl = $old.download_url }
-}
+if (-not $DownloadUrl -and $old -and $old.PSObject.Properties.Name -contains 'download_url') { $DownloadUrl = $old.download_url }
 if (-not $DownloadUrl) { $DownloadUrl = "http://${lan}:$FastDLPort/" }
-if (-not $StatsRepo -and (Test-Path $oldJson)) {
-    $old = Get-Content $oldJson -Raw | ConvertFrom-Json
-    if ($old.PSObject.Properties.Name -contains 'stats_repo') { $StatsRepo = $old.stats_repo }
-}
-if (-not $StatsRepo) { $StatsRepo = 'off' }
-if ($StatsRepo -ne 'off' -and $StatsRepo -notmatch '^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$') {
-    throw "-StatsRepo must look like owner/name (for example crisptech/jailbreak-data), or 'off'."
-}
 if ($DownloadUrl -ne 'off' -and -not $DownloadUrl.EndsWith('/')) { $DownloadUrl += '/' }
 $cfgLines = @('// Written by windows\setup.ps1. Do not edit: re-run the setup.', "rcon_password `"$pw`"")
 if ($DownloadUrl -ne 'off') { $cfgLines += "sv_downloadurl `"$DownloadUrl`"" } else { $cfgLines += 'sv_downloadurl ""' }
@@ -212,14 +184,11 @@ $serverCfg = Join-Path $cfgDir 'server.cfg'
 if (-not (Test-Path $serverCfg)) {
     Set-Content -Encoding ascii $serverCfg @(
         '// Starter server.cfg from srcds-arm. Edit freely; setup will not overwrite it.',
-        'hostname "CS:S Jailbreak"',
+        'hostname "CS:S server"',
         'sv_region 255', 'sv_lan 0', 'sv_cheats 0', 'sv_pure 0', 'sv_allowupload 1',
         'sv_minrate 20000', 'sv_maxrate 0', 'sv_mincmdrate 66', 'sv_minupdaterate 66',
         'mp_timelimit 30', 'log on'
     )
-}
-if ($Jailbreak -and -not (Select-String -Quiet -Path $serverCfg -Pattern '^exec jailbreak.cfg')) {
-    Add-Content -Encoding ascii $serverCfg @('', '// added by srcds-arm jailbreak setup', 'exec jailbreak.cfg')
 }
 
 # ---- 6. start script --------------------------------------------------------------
@@ -232,25 +201,16 @@ if ($DownloadUrl -ne 'off') {
         'where python >nul 2>nul || echo Python 3 is not installed: players download maps slowly from the game server instead of FastDL.'
     )
 }
-$relayLines = @()
-if ($Jailbreak) {
-    # Posts !report reports to Discord once server\discord-webhook.txt exists. A second copy exits
-    # (lock file), so reports are never posted twice.
-    $relayLines = @(
-        ('where python >nul 2>nul && start "CS:S Discord reports" /min python "' + $Repo + '\tools\report_relay.py" --reports "%~dp0css\cstrike\addons\sourcemod\data\jb_reports\reports.jsonl" --webhook-file "%~dp0discord-webhook.txt"')
-    )
-    # Writes server\stats\stats.json for the website every 5 minutes and, with -StatsRepo, puts it
-    # on GitHub once server\github-token.txt exists. A second copy exits (lock file).
-    $publish = ''
-    if ($StatsRepo -ne 'off') { $publish = ' --github-repo ' + $StatsRepo + ' --github-token-file "%~dp0github-token.txt"' }
-    $relayLines += ('where python >nul 2>nul && start "CS:S website stats" /min python "' + $Repo + '\tools\stats_export.py" --db "%~dp0css\cstrike\addons\sourcemod\data\sqlite\jb_stats.sq3" --out "%~dp0stats\stats.json" --server ' + $lan + ':' + $Port + $publish)
-}
+# Add-ons drop .cmd files into server\start-extras to start their own helper windows with the server.
+$extrasLines = @(
+    'if exist "%~dp0start-extras\*.cmd" for %%f in ("%~dp0start-extras\*.cmd") do call "%%~f"'
+)
 Set-Content -Encoding ascii $start (@(
     '@echo off',
     'rem Starts the CS:S server. Close this window (or type quit in it) to stop the server.',
     'cd /d "%~dp0css"',
     "title CS:S server (port $Port)"
-) + $fastdlLines + $relayLines + @(
+) + $fastdlLines + $extrasLines + @(
     ":loop",
     # Windows 11 slows background programs to ~20 server fps; boost.ps1 turns that off for each new srcds.
     "start `"`" /b powershell -NoProfile -ExecutionPolicy Bypass -File `"$Repo\windows\boost.ps1`" -Exe `"%~dp0css\$Exe`"",
@@ -264,12 +224,17 @@ Set-Content -Encoding ascii $start (@(
 # ---- 7. admin panel config + launcher ---------------------------------------------
 $cfgJson = [ordered]@{
     name = 'css'; gamedir = $GameDir; port = $Port; slots = $Slots; map = $Map; arch = $Arch
-    lan_ip = $lan; jailbreak = [bool]$Jailbreak; repo = $Repo
+    lan_ip = $lan; repo = $Repo
     # Not 27005: the CS:S game takes it. SourceTV is off (-nohltv): its port 27020 clashes with the game
     # and the alternatives clash with Steam (27031-27036).
     client_port = $Port + 10
     download_url = $DownloadUrl; fastdl_port = $FastDLPort
-    stats_repo = $StatsRepo
+}
+# Keep settings that add-ons stored here; 'jailbreak' was the old built-in jailbreak switch.
+if ($old) {
+    foreach ($p in $old.PSObject.Properties) {
+        if (-not $cfgJson.Contains($p.Name) -and $p.Name -ne 'jailbreak') { $cfgJson[$p.Name] = $p.Value }
+    }
 }
 $cfgJson | ConvertTo-Json | Set-Content -Encoding utf8 (Join-Path $Dir 'srcds-arm.json')
 Set-Content -Encoding ascii (Join-Path $Dir 'admin-panel.cmd') @(
@@ -294,10 +259,4 @@ if ($DownloadUrl -ne 'off') {
     Write-Host "  map downloads (FastDL): $DownloadUrl"
     Write-Host "             for players outside your network: a playit.gg TCP tunnel to $lan, port $FastDLPort,"
     Write-Host "             then run setup again with -DownloadUrl http://<tunnel address>/"
-}
-if ($Jailbreak) {
-    Write-Host "  website stats: $(Join-Path $Dir 'stats\stats.json') (every 5 minutes)"
-    if ($StatsRepo -ne 'off') {
-        Write-Host "             published to GitHub repo $StatsRepo once $(Join-Path $Dir 'github-token.txt') exists"
-    }
 }

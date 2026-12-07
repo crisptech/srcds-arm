@@ -12,9 +12,12 @@ guards (CT). The last prisoner alive gets a "last request" duel.
 | `cfg/mapcycle.txt` | Map rotation, built from the maps actually on the server | automatic |
 | JB Downloads (`plugins/jb_downloads.sp`) | Players download a custom map's extra files only on that map | automatic (compiled during setup) |
 | JB Warden (`plugins/jb_warden.sp`) | Warden (`!w`) with a laser pointer, painting and colored circles | automatic (compiled during setup) |
-| JB Map Vote (`plugins/jb_mapvote.sp`) | End-of-map vote with up to 10 maps and a live vote count on screen | automatic (compiled during setup) |
+| JB Map Vote (`plugins/jb_mapvote.sp`) | End-of-map vote with up to 10 maps and a live vote count on screen, plus `!rtv` (rock the vote) | automatic (compiled during setup) |
+| JB Reports (`plugins/jb_reports.sp`) | `!report` with automatic evidence, admin alerts and a `!reports` menu, posted to Discord | automatic (compiled during setup) |
+| JB CT Ban (`plugins/jb_ctban.sp`) | Keeps players off the guards for a while or for good | automatic (compiled during setup) |
+| JB Last Guard (`plugins/jb_lastguard.sp`) | Last guard alive: every prisoner rebels, the guard gets a small boost | automatic (compiled during setup) |
+| JB Stats (`plugins/jb_stats.sp`) | Stats per player and per map for a website leaderboard, `!stats` | automatic (compiled during setup) |
 | CT/T ratio plugin | Keeps about 1 guard per 3 prisoners | manual, see below |
-| Warden plugin | Lets one guard be the "warden" who gives orders | manual, optional |
 
 ## Steps
 
@@ -113,6 +116,150 @@ count).
 Settings go in `cfg/sourcemod/jb_warden.cfg` (created on first start). The sprites and sounds all
 ship with CS:S (the hum is the Half-Life 2 gravity gun), so players download nothing.
 
+## Reports
+
+`!report` (or `!calladmin`) first points players to Discord, where reports can include clips
+and screenshots, with an option to put the invite link in their chat. Reporting in game takes
+three key presses:
+
+1. **Who:** players who just hurt or killed you are at the top ("killed you 12 s ago"), then
+   everyone else, then players who left in the last 10 minutes.
+2. **Why:** Freekill, Gunplant / baiting, Mic spam, Cheating, Racism / harassment, Warden broke
+   rules, or Other (type the reason in chat; only admins see it).
+3. Done. The player is told the report number and whether an admin is online.
+
+Every report gets evidence attached automatically: map, round and time into the round, both
+players' teams and whether they are alive or a rebel, and the last 30 seconds of damage and
+kills between the two (plus the reported player's other kills), for example
+`bob (CT) hit alice (T) 3 times for 160 damage, then killed them, with m4a1, 18 s ago. alice was not a rebel.`
+The rebel status is the one at the moment of each hit, which is what decides a freekill.
+
+Limits: one report per player every 2 minutes, and nobody can report the same player twice in
+one round.
+
+Admins hear a beep and see the report in chat. `!reports` lists open reports; each one shows
+who, why and what happened, with **Slay**, **CT ban** (1 hour, 1 day, 1 week, permanent),
+**Kick**, **Ban** (same lengths, works even after they left) and **Dismiss**. The player who
+reported is told what was done.
+
+**Discord:** reports and admin actions are posted to a Discord channel by
+`tools/report_relay.py` (the start script opens it in a minimized "CS:S Discord reports"
+window). In Discord, create a webhook for your reports channel (channel settings, Integrations,
+Webhooks) and save its link, alone, in `server\discord-webhook.txt`. Treat that link like a
+password: anyone who has it can post in your channel. The relay never shows or logs it, only
+accepts real Discord webhook links, and does not ping anyone (`@everyone` in a player name or
+report stays plain text). Reports wait in the file until they are posted, so nothing is lost
+while Discord or your internet is down, and nothing is posted twice.
+
+Reports are stored as one JSON line each in `addons/sourcemod/data/jb_reports/reports.jsonl`.
+
+| Command / setting | What | Default |
+|---|---|---|
+| `!report`, `!calladmin` | report a player | |
+| `!reports` | admins: open reports and actions | |
+| `jb_report_discord` | your Discord invite link, shown by `!report` (empty = skip the Discord step) | empty |
+| `jb_report_cooldown` | seconds between two reports by one player | `120` |
+| `jb_report_evidence_seconds` | seconds of damage and kills attached | `30` |
+| `jb_report_left_minutes` | how long players who left can still be reported | `10` |
+| `jb_report_allow_bots` | let players report bots (testing) | `0` |
+| `jb_report_status` | server console: counts and state | |
+
+Settings go in `cfg/sourcemod/jb_reports.cfg` (created on first start).
+
+## CT bans
+
+A CT banned player cannot join the guards: they are put on the prisoners and told for how long
+and why, also when they rejoin the server. Banning a guard moves them to the prisoners at once.
+Bans survive restarts (`addons/sourcemod/data/jb_ctbans.txt`).
+
+| Command | Who | What |
+|---|---|---|
+| `sm_ctban <name> <minutes> [reason]` | admins | CT ban a player; `0` minutes = permanent |
+| `sm_unctban <name or SteamID64>` | admins | lift a CT ban |
+| `sm_ctbans` | admins | list active CT bans |
+| `!ctbanned` | everyone | shows whether you are CT banned and for how long |
+
+## Last guard
+
+When only one guard is left alive, orders are over and the round becomes a fight to the finish:
+
+- every living prisoner becomes a rebel (in SM_Hosties too, so killing them is never a freekill),
+- the last guard gets a small boost: 25 extra health (never above 125) and 8% more speed,
+- an adrenaline rush on top: for 12 seconds the guard is 20% faster (easing back to 8% in the
+  last 3 seconds), hears their own heartbeat (100 beats a minute, slowing to 60 as the rush wears
+  off), sees the screen pulse red on every beat, and catches their breath when it is over. Only
+  the guard hears and sees the heartbeat; the sounds are stock game sounds, so nothing is
+  downloaded,
+- everyone sees it: a short red flash, an alarm, a "LAST GUARD" title with their name, and a chat
+  line. The guard sees "ADRENALINE" instead and is told exactly what they got.
+
+It only happens once per round, only when the round had at least 2 guards (a round that starts
+with one guard is not a "last guard" round), and only with at least 2 prisoners alive (with one
+prisoner left, the last request takes over). Guards who leave the server or the team count like
+guards who died. The boost ends with the round, and the rush stops at once if the guard dies.
+
+| Setting | Meaning | Default |
+|---|---|---|
+| `jb_lastguard_enable` | turn the rule on or off | `1` |
+| `jb_lastguard_min_cts` | guards the round must have had | `2` |
+| `jb_lastguard_min_ts` | living prisoners needed | `2` |
+| `jb_lastguard_health` | extra health | `25` |
+| `jb_lastguard_max_health` | the extra health never goes above this | `125` |
+| `jb_lastguard_speed` | speed multiplier after the rush (1.0 = normal) | `1.08` |
+| `jb_lastguard_rush_time` | seconds of adrenaline rush (0 = no rush) | `12` |
+| `jb_lastguard_rush_speed` | speed multiplier during the rush | `1.20` |
+| `jb_lastguard_effects` | flash, alarm, title, heartbeat, red pulse and breathing | `1` |
+| `jb_lastguard_status` | server console: state, counts, rebels, guard health and speed, rush and heartbeats | |
+
+Settings go in `cfg/sourcemod/jb_lastguard.cfg` (created on first start).
+
+## Stats and the website leaderboard
+
+The server keeps stats for every player (by Steam ID) and every map:
+
+| Stat | Counts |
+|---|---|
+| Hours played | time on the guards or the prisoners (not spectating) |
+| Rounds | rounds played to the end |
+| Rounds as warden | rounds in which the player was warden |
+| Rebels killed | rebels killed as a guard (killing a prisoner who was not rebelling does not count) |
+| Guards killed | guards killed as a prisoner |
+| Last requests won | last requests where the player was left standing |
+| Per map | rounds, guard wins, prisoner wins |
+
+Rounds, kills, warden rounds and last requests only count while at least 2 players are on the
+teams, so nobody can farm stats on an empty server. Bots never count.
+
+Players type `!stats` to see their own numbers, and `!hidestats` to leave the public leaderboard
+(their stats are still kept, and they can type it again to come back).
+
+The stats live in `addons/sourcemod/data/sqlite/jb_stats.sq3`. `tools/stats_export.py` turns them
+into a `stats.json` for a website: live server status, top 10 wardens, guards, prisoners, last
+request winners and playtime, wins per map, and totals.
+
+```bash
+python3 tools/stats_export.py --db .../addons/sourcemod/data/sqlite/jb_stats.sq3 --out stats.json --server 127.0.0.1:27015
+```
+
+It writes a fresh file every 5 minutes (`--interval`), or once with `--once`. It only reads the
+database and replaces `stats.json` in one step, so a website never sees half a file. With
+`--github-repo owner/name --github-token-file FILE` it also puts the file into a GitHub repository
+for GitHub Pages (one normal commit when the stats changed, at most every 10 minutes, and at least
+every 15 minutes). On Windows the start script runs it for you: see
+[Website stats](../../windows/README.md#website-stats).
+
+| Command / setting | What | Default |
+|---|---|---|
+| `!stats` | your own stats | |
+| `!hidestats` | leave or rejoin the website leaderboard | |
+| `jb_stats_min_players` | players on the teams needed for rounds, kills, warden rounds and last requests to count | `2` |
+| `jb_stats_bots` | count bots too (testing only, they would show up on the leaderboard) | `0` |
+| `jb_stats_status` | server console: database state and counters not yet written | |
+| `jb_stats_flush` | server console: write the counters now (normally at each round end) | |
+
+Settings go in `cfg/sourcemod/jb_stats.cfg` (created on first start). For other plugins, JB Warden
+now offers `JB_GetWarden()` and the `JB_OnWardenSet(client)` forward.
+
 ## Map vote
 
 When 3 minutes of the map are left, everyone gets a menu with up to 10 choices on keys 1-0:
@@ -121,13 +268,22 @@ out), and "Extend this map" as the last choice. A box on the right of the screen
 count, sorted by votes. The vote closes after 25 seconds, or as soon as everyone has voted. Ties
 are broken at random; if nobody votes, a random map wins.
 
+**Rock the vote:** players who want a new map now type `!rtv` (or just `rtv`). The box on the right
+shows how many have asked ("2 of 3 want a new map"). Once more than half of the players have
+asked, the same vote opens right away, without "Extend", and the winning map loads at the end of
+the round, so nobody loses a round halfway. `!rtv` opens 2 minutes after a map starts and can pass
+once per map. Players who leave stop counting, so the rest can still reach a majority. If the
+end-of-map vote already picked the next map, `!rtv` moves to that map without a second vote.
+
 | Command | Who | What |
 |---|---|---|
+| `!rtv` or `rtv` | everyone | ask for a vote to change the map now |
 | `!nominate` or `!nominate NAME` | everyone | put a map in the next vote (one per player) |
 | `!revote` | everyone | change your vote while it is open |
 | `sm_jbvote` | admins | start the vote now |
 | `sm_jbvote_cancel` | admins | cancel a running vote |
-| `jb_mapvote_status` | server console / RCON | current vote, choices and counts |
+| `jb_mapvote_status` | server console / RCON | current vote, choices and counts, rock the vote count |
+| `jb_rtv_test USERID` | server console / RCON | testing: that player or bot types `!rtv` |
 
 Settings go in `cfg/sourcemod/jb_mapvote.cfg` (created on first start):
 
@@ -139,6 +295,10 @@ Settings go in `cfg/sourcemod/jb_mapvote.cfg` (created on first start):
 | `jb_mapvote_start` | start the vote when this many minutes are left | `3` |
 | `jb_mapvote_duration` | seconds the vote stays open | `25` |
 | `jb_mapvote_exclude` | leave the last N played maps out of the random picks | `3` |
+| `jb_rtv_enable` | allow `!rtv` | `1` |
+| `jb_rtv_ratio` | `!rtv` passes when more than this share of the players asked (0.5 = a majority) | `0.5` |
+| `jb_rtv_delay` | seconds after a map starts before `!rtv` works | `120` |
+| `jb_rtv_wait_max` | after `!rtv` picks a map, change at the end of the round, but no later than this many seconds | `300` |
 
 The vote needs a time limit (`mp_timelimit`, 30 minutes in `jailbreak.cfg`).
 

@@ -7,9 +7,9 @@ Valve only ships the CS:S server for x86 PCs. srcds-arm runs it on ARM through
 [box64](https://github.com/ptitSeb/box64), an x86-64 emulator, and handles all the setup that
 usually takes an afternoon of forum posts.
 
-> **Status: early (0.1.0-dev).** The scripts are written and unit-tested, but have not been run
-> on a real Ampere VM yet. Performance claims wait for benchmark numbers in
-> [docs/perf/](docs/perf/README.md).
+> **Status: early (0.1.0).** The Windows setup and the jailbreak plugins run a live public server.
+> The ARM64 Linux scripts are written and unit-tested, but have not been run on a real Ampere VM
+> yet. Performance claims wait for benchmark numbers in [docs/perf/](docs/perf/README.md).
 
 ## Features
 
@@ -28,8 +28,10 @@ usually takes an afternoon of forum posts.
 - **Admin panel** in your browser: start/stop, maps, players, kick/ban, console, settings, and a
   full health check written for people who are not server admins.
 - **Jailbreak example** ready to go: SM_Hosties, jailbreak settings, map rotation, a warden with
-  a laser for pointing, painting and marking circles, and an end-of-map vote with up to 10 maps
-  and a live vote count on screen.
+  a laser for pointing, painting and marking circles, an end-of-map vote with up to 10 maps
+  and a live vote count on screen, `!rtv` to vote on a new map mid-game, `!report` with automatic evidence and Discord posting,
+  CT bans, a last-guard rule (every prisoner rebels, the last guard gets a small boost), and
+  player and map stats with an export for a website leaderboard.
 
 ## Requirements
 

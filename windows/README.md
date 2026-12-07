@@ -28,6 +28,7 @@ folder of this repo. Re-running it updates the game and keeps your settings.
 | `-NoSourceMod` | plain server without plugins | |
 | `-SkipGameUpdate` | do not run SteamCMD (re-configure only) | |
 | `-DownloadUrl URL` | where players download custom maps (FastDL, see below); `off` turns it off. Kept on re-runs | `http://<your LAN address>:27080/` |
+| `-StatsRepo owner/name` | GitHub repository (GitHub Pages) that gets the website's `stats.json`, see [Website stats](#website-stats); `off` stops it. Kept on re-runs | `off` |
 
 ## 2. Add jailbreak maps
 
@@ -69,7 +70,7 @@ If a player cannot reach the download address, the game should fall back to the 
 from the game server (not tested yet), so set up the TCP tunnel before you share the server.
 
 Near the end of each map, players vote for the next one (up to 10 choices, live count on screen,
-`!nominate` to put a map in the vote). Details and settings:
+`!nominate` to put a map in the vote, `!rtv` to vote on a new map now). Details and settings:
 [examples/jailbreak/README.md](../examples/jailbreak/README.md#map-vote).
 
 ## 3. Start the server
@@ -77,6 +78,10 @@ Near the end of each map, players vote for the next one (up to 10 choices, live 
 Double-click `server\start-server.cmd`. A console window opens; the server is ready when it
 shows `VAC secure mode is activated`. If it crashes, it restarts by itself after 5 seconds.
 Close the window to stop it.
+
+With the jailbreak setup it also opens three small minimized windows: **CS:S FastDL** (fast map
+downloads), **CS:S Discord reports** (posts `!report` reports to Discord) and **CS:S website
+stats** (writes the stats for your website). Keep them open.
 
 You can minimize the window. Windows 11 normally slows down programs in the background, which
 made the server lag badly (about 20 updates a second instead of 66), so the start script turns
@@ -114,6 +119,32 @@ closing it does not stop the game server.
 The panel only listens on this PC (`127.0.0.1`) and needs the secret link that `admin-panel.cmd`
 opens, so other people cannot reach it.
 
+## Website stats
+
+The **CS:S website stats** window writes `server\stats\stats.json` every 5 minutes: whether the
+server is online, the map and player count, the top 10 wardens, guards, prisoners, last request
+winners and playtime, and wins per map ([what is counted](../examples/jailbreak/README.md#stats-and-the-website-leaderboard)).
+
+To show them on a website hosted on GitHub Pages, it can put that file into a GitHub repository:
+
+1. Create a small public repository just for the data (for example `jailbreak-data`) and turn on
+   GitHub Pages for it (Settings, Pages, branch `main`). The file will be at
+   `https://<owner>.github.io/<repository>/stats.json`.
+2. Create a **fine-grained** token (GitHub, Settings, Developer settings, Personal access tokens,
+   Fine-grained tokens): only that repository, permission **Contents: Read and write**, nothing
+   else. Save it, alone, in `server\github-token.txt`. Treat it like a password; it is never shown
+   or logged.
+3. Run the setup again with the repository, then restart the server:
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File windows\setup.ps1 -Jailbreak -SkipGameUpdate -StatsRepo owner/jailbreak-data
+   ```
+
+It publishes when the stats changed (at most every 10 minutes) and at least every 15 minutes, as
+one normal commit each time. If the token is wrong or lacks access, the window says so in plain
+words and keeps trying. While your PC is off nothing is published, so the website shows the stats
+as out of date.
+
 ## 4. Make it public with playit.gg
 
 1. Create a free account at <https://playit.gg> and download the playit program for Windows.
@@ -145,3 +176,6 @@ Good to know:
 | `server\css\cstrike\cfg\sourcemod\sm_hosties2.cfg` | last request settings (created on first start) |
 | `server\rcon-password.txt` | RCON password, keep it private |
 | `server\fastdl\` | compressed maps for FastDL and its download log (`fastdl.log`) |
+| `server\discord-webhook.txt` | you create it: the Discord webhook link for reports, keep it private ([details](../examples/jailbreak/README.md#reports)) |
+| `server\stats\stats.json` | stats for your website, rewritten every 5 minutes |
+| `server\github-token.txt` | you create it (only with `-StatsRepo`): GitHub token for publishing the stats, keep it private |

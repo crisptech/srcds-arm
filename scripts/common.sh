@@ -9,7 +9,7 @@
 # A *_SHA256 left empty means "not pinned yet": the download still works but
 # the computed hash is printed with a warning so it can be pinned.
 # ---------------------------------------------------------------------------
-SRCDS_ARM_VERSION="0.1.0-dev"
+SRCDS_ARM_VERSION="0.1.0"
 
 BOX64_VERSION="v0.4.4"
 BOX64_REPO="https://github.com/ptitSeb/box64.git"

@@ -7,6 +7,8 @@
 rcon.cfg
 srcds-arm.cfg
 credentials*
+discord-webhook*.txt
+github-token*.txt
 
 # Downloaded game files, addons and tools (fetched by the scripts, never committed)
 /downloads/

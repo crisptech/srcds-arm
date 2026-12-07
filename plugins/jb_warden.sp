@@ -19,7 +19,7 @@
 #pragma semicolon 1
 #pragma newdecls required
 
-#define PLUGIN_VERSION "1.0.0"
+#define PLUGIN_VERSION "1.1.0"
 #define TAG "\x07FFB000[Warden]\x01"
 
 public Plugin myinfo =
@@ -32,9 +32,24 @@ public Plugin myinfo =
 };
 
 int g_Warden;   // client index, 0 = nobody
+GlobalForward g_FwdWardenSet;
 
 #include "jb_warden/laser.sp"
 #include "jb_warden/presence.sp"
+
+// For other plugins (stats): int JB_GetWarden() and forward void JB_OnWardenSet(int client).
+public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max)
+{
+	CreateNative("JB_GetWarden", Native_GetWarden);
+	g_FwdWardenSet = new GlobalForward("JB_OnWardenSet", ET_Ignore, Param_Cell);
+	RegPluginLibrary("jb_warden");
+	return APLRes_Success;
+}
+
+public any Native_GetWarden(Handle plugin, int numParams)
+{
+	return g_Warden;
+}
 
 public void OnPluginStart()
 {
@@ -93,6 +108,10 @@ void SetWarden(int client)
 	PrintToChatAll("%s \x07FFD966%N\x01 is the warden. Follow their orders.", TAG, client);
 	PrintHintText(client, "You are the warden\nHold E to point the laser\nType !laser for paint, colors and circles");
 	PrintToChat(client, "%s Hold \x07FFD966E\x01 to point the laser. Type \x07FFD966!laser\x01 for paint mode, colors and circles.", TAG);
+
+	Call_StartForward(g_FwdWardenSet);
+	Call_PushCell(client);
+	Call_Finish();
 }
 
 void LoseWarden(const char[] why)

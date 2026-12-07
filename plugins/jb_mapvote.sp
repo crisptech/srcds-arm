@@ -5,9 +5,11 @@
  *  - Everyone gets a menu with up to 10 choices on keys 1-0: nominated maps first, the rest
  *    random from the map cycle, optionally "Extend map" as the last choice.
  *  - While the vote runs, a box on the right of the screen shows the live tally.
- *  - Players: !nominate [map]  (pick any map from the cycle), !revote (change your vote)
+ *  - Rock the vote: when more than half of the players type !rtv (or just rtv), the same vote
+ *    opens right away (no "Extend" choice) and the winner loads at the end of the round.
+ *  - Players: !nominate [map]  (pick any map from the cycle), !revote (change your vote), !rtv
  *  - Admins:  sm_jbvote (start the vote now), sm_jbvote_cancel
- *  - Server:  jb_mapvote_status (state for scripts / the admin panel)
+ *  - Server:  jb_mapvote_status (state for scripts / the admin panel), jb_rtv_test <userid> (testing)
  *
  * Part of srcds-arm. MIT License, Pure Tech.
  */
@@ -16,7 +18,7 @@
 #pragma semicolon 1
 #pragma newdecls required
 
-#define PLUGIN_VERSION "1.0.0"
+#define PLUGIN_VERSION "1.1.0"
 #define MAX_CHOICES 10
 #define EXTEND_KEY "#extend"
 
@@ -37,6 +39,10 @@ ConVar g_cvDuration;
 ConVar g_cvExclude;
 ConVar g_cvBotsVote;
 ConVar g_cvTimelimit;
+ConVar g_cvRtv;
+ConVar g_cvRtvRatio;
+ConVar g_cvRtvDelay;
+ConVar g_cvRtvWaitMax;
 
 ArrayList g_MapList;       // raw map cycle as SourceMod read it
 ArrayList g_Pool;          // all valid maps in the cycle
@@ -54,6 +60,16 @@ bool g_Done;
 Handle g_TickTimer;
 int g_MapListSerial = -1;
 
+bool g_Rtv[MAXPLAYERS + 1];   // this player wants a new map
+bool g_RtvPassed;             // rock the vote passed on this map (once per map)
+bool g_RtvVote;               // the current/last vote was started by rock the vote
+bool g_ChangePending;         // change to g_ChangeTo when the round ends
+bool g_RoundLive;
+char g_ChangeTo[PLATFORM_MAX_PATH];
+float g_MapStartTime;
+int g_HintSerial;
+Handle g_WaitTimer;
+
 public void OnPluginStart()
 {
 	g_cvMaps = CreateConVar("jb_mapvote_maps", "9", "How many maps to put in the vote (1-10, including nominations).", _, true, 1.0, true, 10.0);
@@ -62,7 +78,11 @@ public void OnPluginStart()
 	g_cvStart = CreateConVar("jb_mapvote_start", "3", "Start the vote when this many minutes of the time limit are left.", _, true, 1.0, true, 15.0);
 	g_cvDuration = CreateConVar("jb_mapvote_duration", "25", "How long the vote stays open, in seconds.", _, true, 10.0, true, 60.0);
 	g_cvExclude = CreateConVar("jb_mapvote_exclude", "3", "Leave the last N played maps out of the random choices.", _, true, 0.0, true, 20.0);
-	g_cvBotsVote = CreateConVar("jb_mapvote_bots_vote", "0", "Testing only: bots vote for a random choice.", _, true, 0.0, true, 1.0);
+	g_cvBotsVote = CreateConVar("jb_mapvote_bots_vote", "0", "Testing only: bots vote for a random choice and count as players for rock the vote.", _, true, 0.0, true, 1.0);
+	g_cvRtv = CreateConVar("jb_rtv_enable", "1", "Allow rock the vote (!rtv).", _, true, 0.0, true, 1.0);
+	g_cvRtvRatio = CreateConVar("jb_rtv_ratio", "0.5", "Rock the vote passes when MORE than this share of the players typed !rtv (0.5 = a majority).", _, true, 0.0, true, 0.99);
+	g_cvRtvDelay = CreateConVar("jb_rtv_delay", "120", "Seconds after a map starts before !rtv can be used.", _, true, 0.0, true, 1800.0);
+	g_cvRtvWaitMax = CreateConVar("jb_rtv_wait_max", "300", "After rock the vote picks a map, change at the end of the round, but no later than this many seconds.", _, true, 10.0, true, 1800.0);
 	AutoExecConfig(true, "jb_mapvote");
 	CreateConVar("jb_mapvote_version", PLUGIN_VERSION, "JB Map Vote version", FCVAR_NOTIFY | FCVAR_DONTRECORD);
 
@@ -80,6 +100,12 @@ public void OnPluginStart()
 	RegAdminCmd("sm_jbvote", Cmd_StartVote, ADMFLAG_CHANGEMAP, "Start the next-map vote now");
 	RegAdminCmd("sm_jbvote_cancel", Cmd_CancelVote, ADMFLAG_CHANGEMAP, "Cancel the running map vote");
 	RegServerCmd("jb_mapvote_status", Cmd_Status, "Print the map vote state");
+	RegConsoleCmd("sm_rtv", Cmd_Rtv, "Rock the vote: ask for a vote to change the map now");
+	RegConsoleCmd("sm_rockthevote", Cmd_Rtv, "Rock the vote: ask for a vote to change the map now");
+	RegServerCmd("jb_rtv_test", Cmd_RtvTest, "Testing: jb_rtv_test <userid> makes that player (or bot) type !rtv");
+
+	HookEvent("round_start", Event_RoundStart, EventHookMode_PostNoCopy);
+	HookEvent("round_end", Event_RoundEnd, EventHookMode_PostNoCopy);
 }
 
 public void OnMapStart()
@@ -92,7 +118,16 @@ public void OnMapStart()
 	g_NomOwner.Clear();
 	g_Choices.Clear();
 	for (int i = 1; i <= MaxClients; i++)
+	{
 		g_Vote[i] = -1;
+		g_Rtv[i] = false;
+	}
+	g_RtvPassed = false;
+	g_RtvVote = false;
+	g_ChangePending = false;
+	g_RoundLive = false;
+	g_WaitTimer = null;
+	g_MapStartTime = GetEngineTime();
 
 	char map[PLATFORM_MAX_PATH];
 	GetCurrentMap(map, sizeof(map));
@@ -135,6 +170,7 @@ public void OnClientDisconnect(int client)
 		ShowTally();
 	}
 	g_Vote[client] = -1;
+	g_Rtv[client] = false;
 	int userid = GetClientUserId(client);
 	int n = g_NomOwner.FindValue(userid);
 	if (n != -1 && !g_Running)
@@ -142,6 +178,12 @@ public void OnClientDisconnect(int client)
 		g_NomOwner.Erase(n);
 		g_Nominated.Erase(n);
 	}
+}
+
+public void OnClientDisconnect_Post(int client)
+{
+	// One player fewer can be enough for the players who already asked for a new map.
+	CheckRtv();
 }
 
 // ----------------------------------------------------------------------------
@@ -176,8 +218,11 @@ void StartVote()
 	for (int i = 1; i <= MaxClients; i++)
 		g_Vote[i] = -1;
 
-	PrintToChatAll("[JB] Vote for the next map! Press 1-%d. Type !revote to change your vote.", g_Choices.Length);
-	LogMessage("Map vote started with %d choices", g_Choices.Length);
+	if (g_RtvVote)
+		PrintToChatAll("[JB] Pick the new map! Press 1-%d. It loads at the end of this round.", g_Choices.Length);
+	else
+		PrintToChatAll("[JB] Vote for the next map! Press 1-%d. Type !revote to change your vote.", g_Choices.Length);
+	LogMessage("Map vote started with %d choices%s", g_Choices.Length, g_RtvVote ? " (rock the vote)" : "");
 	for (int client = 1; client <= MaxClients; client++)
 	{
 		if (!IsClientInGame(client))
@@ -198,7 +243,8 @@ void BuildChoices()
 {
 	g_Choices.Clear();
 	int want = g_cvMaps.IntValue;
-	bool extend = g_cvExtend.BoolValue && g_Extends < 1 && g_cvTimelimit != null && g_cvTimelimit.FloatValue > 0.0;
+	// No "Extend" after rock the vote: the players already said they want a new map.
+	bool extend = !g_RtvVote && g_cvExtend.BoolValue && g_Extends < 1 && g_cvTimelimit != null && g_cvTimelimit.FloatValue > 0.0;
 	if (extend && want >= MAX_CHOICES)
 		want = MAX_CHOICES - 1;
 
@@ -388,7 +434,8 @@ void ShowTally(const char[] header = "")
 	if (header[0])
 		strcopy(text, sizeof(text), header);
 	else
-		Format(text, sizeof(text), "NEXT MAP VOTE  (%ds)\n%d vote%s\n", g_SecondsLeft, total, total == 1 ? "" : "s");
+		Format(text, sizeof(text), "%s  (%ds)\n%d vote%s\n", g_RtvVote ? "ROCK THE VOTE" : "NEXT MAP VOTE",
+			g_SecondsLeft, total, total == 1 ? "" : "s");
 	for (int k = 0; k < n; k++)
 	{
 		int i = order[k];
@@ -479,6 +526,8 @@ void FinishVote()
 		else
 			PrintToChatAll("[JB] Next map: %s (%d of %d votes%s).", winner, counts[best], total, nTied > 1 ? ", won a tie" : "");
 		LogMessage("Map vote result: %s (%d/%d votes, tied %d)", winner, counts[best], total, nTied);
+		if (g_RtvVote)
+			ScheduleChange(winner);
 	}
 	g_Nominated.Clear();
 	g_NomOwner.Clear();
@@ -506,6 +555,230 @@ void CancelMapVote()
 	}
 	SendKeyHint("");
 	PrintToChatAll("[JB] The map vote was cancelled.");
+	if (g_RtvVote)
+	{
+		// Let the players rock the vote again later on this map.
+		g_RtvVote = false;
+		g_RtvPassed = false;
+	}
+}
+
+// ----------------------------------------------------------------------------
+// Rock the vote
+// ----------------------------------------------------------------------------
+bool CountsForRtv(int client)
+{
+	return IsClientInGame(client) && (!IsFakeClient(client) || g_cvBotsVote.BoolValue);
+}
+
+// have = players who typed !rtv, need = how many it takes (more than jb_rtv_ratio of them).
+int RtvCounts(int &need)
+{
+	int players = 0, have = 0;
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		if (!CountsForRtv(i))
+			continue;
+		players++;
+		if (g_Rtv[i])
+			have++;
+	}
+	need = RoundToFloor(players * g_cvRtvRatio.FloatValue) + 1;
+	if (need > players)
+		need = players;
+	if (need < 1)
+		need = 1;
+	return have;
+}
+
+public Action Cmd_Rtv(int client, int args)
+{
+	if (client == 0)
+	{
+		ReplyToCommand(client, "[JB] Rock the vote is for players in the game.");
+		return Plugin_Handled;
+	}
+	TryRtv(client);
+	return Plugin_Handled;
+}
+
+public void OnClientSayCommand_Post(int client, const char[] command, const char[] sArgs)
+{
+	// Plain "rtv" in chat works too (!rtv and /rtv come in through sm_rtv).
+	if (client > 0 && (StrEqual(sArgs, "rtv", false) || StrEqual(sArgs, "rockthevote", false)))
+		TryRtv(client);
+}
+
+void TryRtv(int client)
+{
+	if (!g_cvRtv.BoolValue)
+	{
+		PrintToChat(client, "[JB] Rock the vote is turned off on this server.");
+		return;
+	}
+	if (g_ChangePending)
+	{
+		PrintToChat(client, "[JB] The map changes to %s at the end of this round.", g_ChangeTo);
+		return;
+	}
+	if (g_Running)
+	{
+		PrintToChat(client, "[JB] A map vote is open right now. Type !revote to see it again.");
+		return;
+	}
+	if (g_RtvPassed)
+	{
+		PrintToChat(client, "[JB] Rock the vote already happened on this map.");
+		return;
+	}
+	int wait = RoundToCeil(g_cvRtvDelay.FloatValue - (GetEngineTime() - g_MapStartTime));
+	if (wait > 0)
+	{
+		PrintToChat(client, "[JB] Give the map a chance: rock the vote opens in %d:%02d.", wait / 60, wait % 60);
+		return;
+	}
+	int need;
+	if (g_Rtv[client])
+	{
+		int have = RtvCounts(need);
+		PrintToChat(client, "[JB] You already asked for a new map (%d of %d needed).", have, need);
+		return;
+	}
+	g_Rtv[client] = true;
+	int have = RtvCounts(need);
+	LogMessage("%L rocked the vote (%d/%d)", client, have, need);
+	if (have < need)
+	{
+		PrintToChatAll("[JB] %N wants a new map. %d of %d needed, type !rtv to join.", client, have, need);
+		ShowRtvHint(have, need);
+	}
+	CheckRtv();
+}
+
+void ShowRtvHint(int have, int need)
+{
+	char text[128];
+	Format(text, sizeof(text), "ROCK THE VOTE\n%d of %d want a new map\nType !rtv to join", have, need);
+	SendKeyHint(text);
+	g_HintSerial++;
+	CreateTimer(6.0, Timer_ClearRtvHint, g_HintSerial, TIMER_FLAG_NO_MAPCHANGE);
+}
+
+public Action Timer_ClearRtvHint(Handle timer, int serial)
+{
+	if (serial == g_HintSerial && !g_Running)
+		SendKeyHint("");
+	return Plugin_Stop;
+}
+
+void CheckRtv()
+{
+	if (!g_cvRtv.BoolValue || g_RtvPassed || g_Running || g_ChangePending)
+		return;
+	int need;
+	int have = RtvCounts(need);
+	if (have == 0 || have < need)
+		return;
+
+	g_RtvPassed = true;
+	g_HintSerial++;   // the progress hint must not clear the vote box
+	for (int i = 1; i <= MaxClients; i++)
+		g_Rtv[i] = false;
+	LogMessage("Rock the vote passed (%d/%d)", have, need);
+
+	if (g_Done)
+	{
+		// The end-of-map vote already picked the next map: just go there.
+		char next[PLATFORM_MAX_PATH];
+		if (GetNextMap(next, sizeof(next)) && IsMapValid(next))
+		{
+			PrintToChatAll("[JB] Rock the vote passed (%d of %d)! The vote already picked %s.", have, need, next);
+			ScheduleChange(next);
+			return;
+		}
+	}
+	PrintToChatAll("[JB] Rock the vote passed (%d of %d)! Pick the new map.", have, need);
+	g_RtvVote = true;
+	g_Done = false;
+	StartVote();
+	if (!g_Running)
+	{
+		// Not enough maps for a vote: allow another try later.
+		g_RtvVote = false;
+		g_RtvPassed = false;
+	}
+}
+
+void ScheduleChange(const char[] map)
+{
+	strcopy(g_ChangeTo, sizeof(g_ChangeTo), map);
+	SetNextMap(map);
+	g_ChangePending = true;
+	if (!g_RoundLive)
+	{
+		PrintToChatAll("[JB] Changing to %s in 5 seconds.", map);
+		CreateTimer(5.0, Timer_ChangeMap, _, TIMER_FLAG_NO_MAPCHANGE);
+		return;
+	}
+	PrintToChatAll("[JB] Changing to %s at the end of this round.", map);
+	g_WaitTimer = CreateTimer(g_cvRtvWaitMax.FloatValue, Timer_WaitMax, _, TIMER_FLAG_NO_MAPCHANGE);
+}
+
+public void Event_RoundStart(Event event, const char[] name, bool dontBroadcast)
+{
+	g_RoundLive = true;
+}
+
+public void Event_RoundEnd(Event event, const char[] name, bool dontBroadcast)
+{
+	g_RoundLive = false;
+	if (g_ChangePending)
+	{
+		delete g_WaitTimer;
+		PrintToChatAll("[JB] Loading %s...", g_ChangeTo);
+		CreateTimer(3.0, Timer_ChangeMap, _, TIMER_FLAG_NO_MAPCHANGE);   // let players see who won the round
+	}
+}
+
+public Action Timer_WaitMax(Handle timer)
+{
+	g_WaitTimer = null;
+	if (g_ChangePending)
+	{
+		PrintToChatAll("[JB] The round is taking too long. Loading %s...", g_ChangeTo);
+		CreateTimer(3.0, Timer_ChangeMap, _, TIMER_FLAG_NO_MAPCHANGE);
+	}
+	return Plugin_Stop;
+}
+
+public Action Timer_ChangeMap(Handle timer)
+{
+	if (g_ChangePending)
+	{
+		g_ChangePending = false;   // round end and the time cap can both fire: change once
+		LogMessage("Rock the vote: changing to %s", g_ChangeTo);
+		ForceChangeLevel(g_ChangeTo, "Rock the vote");
+	}
+	return Plugin_Stop;
+}
+
+public Action Cmd_RtvTest(int args)
+{
+	char arg[16];
+	GetCmdArg(1, arg, sizeof(arg));
+	int client = GetClientOfUserId(StringToInt(arg));
+	if (client == 0)
+	{
+		PrintToServer("jb_rtv_test: no player with userid %s", arg);
+		return Plugin_Handled;
+	}
+	if (IsFakeClient(client) && !g_cvBotsVote.BoolValue)
+	{
+		PrintToServer("jb_rtv_test: set jb_mapvote_bots_vote 1 so bots count for rock the vote");
+		return Plugin_Handled;
+	}
+	TryRtv(client);
+	return Plugin_Handled;
 }
 
 // ----------------------------------------------------------------------------
@@ -660,8 +933,12 @@ public Action Cmd_Status(int args)
 	CountVotes(counts, total);
 	char next[PLATFORM_MAX_PATH], label[PLATFORM_MAX_PATH + 32];
 	GetNextMap(next, sizeof(next));
+	int need;
+	int have = RtvCounts(need);
 	PrintToServer("jb_mapvote running=%d done=%d seconds_left=%d votes=%d pool=%d nominated=%d nextmap=%s",
 		g_Running, g_Done, g_Running ? g_SecondsLeft : 0, total, g_Pool.Length, g_Nominated.Length, next);
+	PrintToServer("jb_rtv have=%d need=%d passed=%d rtv_vote=%d change_pending=%d change_to=%s round_live=%d",
+		have, need, g_RtvPassed, g_RtvVote, g_ChangePending, g_ChangePending ? g_ChangeTo : "-", g_RoundLive);
 	for (int i = 0; i < g_Choices.Length; i++)
 	{
 		ChoiceLabel(i, label, sizeof(label));

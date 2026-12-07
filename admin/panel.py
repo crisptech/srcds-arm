@@ -31,7 +31,7 @@ sys.path.insert(0, str(HERE))
 from diagnostics import Diagnostics, report  # noqa: E402
 from system import MAP_RE, clean_text, parse_status  # noqa: E402
 
-VERSION = "0.1.0-dev"
+VERSION = "0.1.0"
 STATIC = HERE / "static"
 STATIC_FILES = {"/": "index.html", "/index.html": "index.html", "/app.js": "app.js", "/style.css": "style.css"}
 MAX_BODY = 256 * 1024

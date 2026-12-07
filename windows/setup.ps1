@@ -18,7 +18,11 @@ param(
     # Where players download custom maps (FastDL, windows\fastdl.py). Default: this PC's LAN address,
     # which works for players on this PC and network. For everyone else use a playit TCP tunnel URL.
     # 'off' turns FastDL off. Re-runs keep the last value.
-    [string]$DownloadUrl = ''
+    [string]$DownloadUrl = '',
+    # GitHub repository (owner/name, served by GitHub Pages) that gets the website's stats.json
+    # (jailbreak setup). Needs a token in server\github-token.txt. 'off' stops publishing.
+    # Re-runs keep the last value.
+    [string]$StatsRepo = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -192,6 +196,14 @@ if (-not $DownloadUrl -and (Test-Path $oldJson)) {
     if ($old.PSObject.Properties.Name -contains 'download_url') { $DownloadUrl = $old.download_url }
 }
 if (-not $DownloadUrl) { $DownloadUrl = "http://${lan}:$FastDLPort/" }
+if (-not $StatsRepo -and (Test-Path $oldJson)) {
+    $old = Get-Content $oldJson -Raw | ConvertFrom-Json
+    if ($old.PSObject.Properties.Name -contains 'stats_repo') { $StatsRepo = $old.stats_repo }
+}
+if (-not $StatsRepo) { $StatsRepo = 'off' }
+if ($StatsRepo -ne 'off' -and $StatsRepo -notmatch '^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$') {
+    throw "-StatsRepo must look like owner/name (for example crisptech/jailbreak-data), or 'off'."
+}
 if ($DownloadUrl -ne 'off' -and -not $DownloadUrl.EndsWith('/')) { $DownloadUrl += '/' }
 $cfgLines = @('// Written by windows\setup.ps1. Do not edit: re-run the setup.', "rcon_password `"$pw`"")
 if ($DownloadUrl -ne 'off') { $cfgLines += "sv_downloadurl `"$DownloadUrl`"" } else { $cfgLines += 'sv_downloadurl ""' }
@@ -220,12 +232,25 @@ if ($DownloadUrl -ne 'off') {
         'where python >nul 2>nul || echo Python 3 is not installed: players download maps slowly from the game server instead of FastDL.'
     )
 }
+$relayLines = @()
+if ($Jailbreak) {
+    # Posts !report reports to Discord once server\discord-webhook.txt exists. A second copy exits
+    # (lock file), so reports are never posted twice.
+    $relayLines = @(
+        ('where python >nul 2>nul && start "CS:S Discord reports" /min python "' + $Repo + '\tools\report_relay.py" --reports "%~dp0css\cstrike\addons\sourcemod\data\jb_reports\reports.jsonl" --webhook-file "%~dp0discord-webhook.txt"')
+    )
+    # Writes server\stats\stats.json for the website every 5 minutes and, with -StatsRepo, puts it
+    # on GitHub once server\github-token.txt exists. A second copy exits (lock file).
+    $publish = ''
+    if ($StatsRepo -ne 'off') { $publish = ' --github-repo ' + $StatsRepo + ' --github-token-file "%~dp0github-token.txt"' }
+    $relayLines += ('where python >nul 2>nul && start "CS:S website stats" /min python "' + $Repo + '\tools\stats_export.py" --db "%~dp0css\cstrike\addons\sourcemod\data\sqlite\jb_stats.sq3" --out "%~dp0stats\stats.json" --server ' + $lan + ':' + $Port + $publish)
+}
 Set-Content -Encoding ascii $start (@(
     '@echo off',
     'rem Starts the CS:S server. Close this window (or type quit in it) to stop the server.',
     'cd /d "%~dp0css"',
     "title CS:S server (port $Port)"
-) + $fastdlLines + @(
+) + $fastdlLines + $relayLines + @(
     ":loop",
     # Windows 11 slows background programs to ~20 server fps; boost.ps1 turns that off for each new srcds.
     "start `"`" /b powershell -NoProfile -ExecutionPolicy Bypass -File `"$Repo\windows\boost.ps1`" -Exe `"%~dp0css\$Exe`"",
@@ -244,6 +269,7 @@ $cfgJson = [ordered]@{
     # and the alternatives clash with Steam (27031-27036).
     client_port = $Port + 10
     download_url = $DownloadUrl; fastdl_port = $FastDLPort
+    stats_repo = $StatsRepo
 }
 $cfgJson | ConvertTo-Json | Set-Content -Encoding utf8 (Join-Path $Dir 'srcds-arm.json')
 Set-Content -Encoding ascii (Join-Path $Dir 'admin-panel.cmd') @(
@@ -268,4 +294,10 @@ if ($DownloadUrl -ne 'off') {
     Write-Host "  map downloads (FastDL): $DownloadUrl"
     Write-Host "             for players outside your network: a playit.gg TCP tunnel to $lan, port $FastDLPort,"
     Write-Host "             then run setup again with -DownloadUrl http://<tunnel address>/"
+}
+if ($Jailbreak) {
+    Write-Host "  website stats: $(Join-Path $Dir 'stats\stats.json') (every 5 minutes)"
+    if ($StatsRepo -ne 'off') {
+        Write-Host "             published to GitHub repo $StatsRepo once $(Join-Path $Dir 'github-token.txt') exists"
+    }
 }

@@ -28,6 +28,9 @@ add-on (see [Add-ons](../README.md#add-ons)).
 | `-NoSourceMod` | plain server without plugins | |
 | `-SkipGameUpdate` | do not run SteamCMD (re-configure only) | |
 | `-DownloadUrl URL` | where players download custom maps (FastDL, see below); `off` turns it off. Kept on re-runs | `http://<your LAN address>:27080/` |
+| `-DailyRestart HH:MM` | the watchdog restarts the server once a day at this time when nobody is on (see [Leave it running](#leave-it-running)); `off` turns it off. Kept on re-runs | `05:00` |
+| `-Autostart on\|off` | start the server when you sign in to Windows. Kept on re-runs | `off` |
+| `-SteamList on\|off` | `off` keeps the server off Steam's public server list, which shows your PC's home IP address (even with playit). But the server then also stops answering server info queries: websites, the admin panel and Steam favorites show it as offline, though players can still join. Kept on re-runs | `on` |
 
 ## 2. Add custom maps
 
@@ -73,9 +76,11 @@ from the game server (not tested yet), so set up the TCP tunnel before you share
 
 Double-click `server\start-server.cmd`. A console window opens; the server is ready when it
 shows `VAC secure mode is activated`. If it crashes, it restarts by itself after 5 seconds.
-Close the window to stop it.
+To stop it, double-click `server\stop-server.cmd` (or use Stop in the admin panel). If you just
+close the window, the watchdog starts the server again within a minute.
 
-It also opens a small minimized **CS:S FastDL** window (fast map downloads). Add-ons can open
+It also opens a small minimized **CS:S FastDL** window (fast map downloads) and the **CS:S
+watchdog** (see below). Add-ons can open
 their own windows with the server through `server\start-extras\` (see
 [Add-ons](../README.md#add-ons)). Keep them open.
 
@@ -85,6 +90,8 @@ that off for the server and raises its priority. The console shows a `boost:` li
 
 Windows Firewall may ask whether to allow `srcds`. With playit.gg you can click **Cancel**:
 playit talks to the server from inside your PC, so no inbound rule is needed.
+Steam's public server list shows your PC's home IP address for this server, even with playit, and
+players cannot join through it. `-SteamList off` hides it, at a price (see the options above).
 
 Check it from PowerShell (use your LAN address from the setup output):
 
@@ -97,6 +104,33 @@ python tools\srcds_query.py rcon 127.0.0.1:27016 "sm plugins list" --password-fi
 does not clash with the CS:S game, which takes 27015, 27005 and 27020. SourceTV is turned off,
 because its ports clash with the game and with Steam.
 Join your own server with `connect 192.168.1.10:27016` (your LAN address), not with Create Server.
+
+### Leave it running
+
+The **CS:S watchdog** window keeps the server going while nobody looks after it. Every 30
+seconds it checks the server and:
+
+- starts it if it is not running, for example after the window was closed;
+- restarts it if it stops answering for 2 minutes (frozen). A crash is handled by the start
+  script within seconds;
+- starts the FastDL and add-on windows again if one of them closed;
+- installs a Valve game update when the server reports one (players get a 2-minute warning),
+  so players with the updated game can still join;
+- restarts it once a day at 5:00 when nobody is on (`-DailyRestart`), with a fresh console log
+  (the old one is kept as `console.log.1`).
+
+It leaves the server alone when you stopped it on purpose with `stop-server.cmd` or the admin
+panel, until you start it again. Everything it does is written to `server\watchdog.log`.
+
+For days without you, also:
+
+- Run the setup once with `-Autostart on`, so the server comes back after Windows restarts for
+  an update or after a power cut. It starts when you sign in to Windows; if your PC asks for a
+  password at startup, the server waits until you sign in.
+- Keep the PC from sleeping: Settings > System > Power > "When plugged in, put my device to
+  sleep after": Never. The health check in the admin panel tells you if it does.
+- Windows installs updates outside your "active hours" and may restart then. Set active hours
+  (Settings > Windows Update > Advanced options) to the hours people play.
 
 ## Admin panel
 
@@ -140,7 +174,10 @@ Good to know:
 
 | Path | What |
 |---|---|
-| `server\start-server.cmd` | start the server |
+| `server\start-server.cmd` | start the server (and the watchdog) |
+| `server\stop-server.cmd` | stop the server on purpose (the watchdog leaves it stopped) |
+| `server\start-helpers.cmd` | starts the helper windows (FastDL, add-ons); the watchdog runs it again if one closed |
+| `server\watchdog.log` | what the watchdog did and why |
 | `server\css\cstrike\cfg\server.cfg` | your server settings (hostname etc.) |
 | `server\rcon-password.txt` | RCON password, keep it private |
 | `server\fastdl\` | compressed maps for FastDL and its download log (`fastdl.log`) |

@@ -4,6 +4,13 @@ All notable changes to this project are documented here.
 
 ## Unreleased
 
+- Watchdog for the Windows server (`windows\watchdog.py`, starts with the server): starts the server again when it froze, was closed or is not running, restarts closed helper windows (FastDL, add-ons), installs Valve game updates with a 2-minute warning to players, and restarts the server once a day at 5:00 when nobody is on (`-DailyRestart`), keeping the last console log as `console.log.1`. Its log is `server\watchdog.log`.
+- `server\stop-server.cmd` and Stop in the admin panel stop the server on purpose; the watchdog then leaves it stopped until it is started again.
+- New setup option `-Autostart on`: the server starts when you sign in to Windows (a file in your Startup folder, no admin rights needed), so it comes back after a Windows update restart or a power cut.
+- New setup option `-SteamList off` keeps the Windows server off Steam's public server list, which shows the PC's home IP address even behind a tunnel such as playit.gg. Default on: with it off, the server also stops answering server info queries, so websites, the admin panel and Steam favorites show it as offline (players can still join; tested live).
+- Health check: whether the watchdog is running and whether the server starts with Windows.
+- Helper windows now start from `server\start-helpers.cmd`.
+
 ## 0.1.0 - 2026-12-06
 
 - One-command installer for a Counter-Strike: Source server on ARM64 Linux (box64 v0.4.4, built from source).

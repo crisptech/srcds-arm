@@ -165,6 +165,32 @@ def process_path(pid: int) -> str:
         k.CloseHandle(h)
 
 
+class _UNICODE_STRING(ctypes.Structure):
+    _fields_ = [("Length", ctypes.c_ushort), ("MaximumLength", ctypes.c_ushort), ("Buffer", ctypes.c_void_p)]
+
+
+def process_cmdline(pid: int) -> str:
+    """Full command line of a process ("" if it is gone or not ours). Windows 8.1 or newer."""
+    h = _open(pid)
+    if not h:
+        return ""
+    try:
+        nt = ctypes.WinDLL("ntdll")
+        nt.NtQueryInformationProcess.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p,
+                                                 wintypes.ULONG, ctypes.POINTER(wintypes.ULONG)]
+        size = wintypes.ULONG(0)
+        nt.NtQueryInformationProcess(h, 60, None, 0, ctypes.byref(size))   # 60 = ProcessCommandLineInformation
+        if not size.value:
+            return ""
+        buf = ctypes.create_string_buffer(size.value)
+        if nt.NtQueryInformationProcess(h, 60, buf, size, ctypes.byref(size)) != 0:
+            return ""
+        us = _UNICODE_STRING.from_buffer(buf)
+        return ctypes.wstring_at(us.Buffer, us.Length // 2) if us.Buffer else ""
+    finally:
+        _k32().CloseHandle(h)
+
+
 def process_times(pid: int) -> tuple[float, float] | None:
     """(creation time as unix seconds, total CPU seconds)."""
     k = _k32()
@@ -291,24 +317,40 @@ class WindowsSystem:
         args = ["taskkill", "/PID", str(pid), "/F"] + (["/T"] if tree else [])
         subprocess.run(args, capture_output=True, creationflags=CREATE_NO_WINDOW)
 
+    @property
+    def stop_flag(self) -> Path:
+        """Exists while the server was stopped on purpose; the watchdog leaves it stopped then."""
+        return self.dir / "stopped.flag"
+
+    def halt(self) -> None:
+        """Stop the start-server.cmd loop and srcds without marking it as stopped on purpose."""
+        with self._lock:
+            srcds, loop = self._find()
+            if loop:
+                self._kill(loop["pid"], tree=True)
+            if srcds:
+                self._kill(srcds["pid"])
+
     def service_action(self, name: str, action: str) -> str:
         if action not in ("start", "stop", "restart"):
             raise ValueError("bad action")
         with self._lock:
-            srcds, loop = self._find()
             if action == "stop":
-                if loop:
-                    self._kill(loop["pid"], tree=True)
-                if srcds:
-                    self._kill(srcds["pid"])
+                try:
+                    self.stop_flag.write_text(time.strftime("%Y-%m-%d %H:%M:%S"), encoding="utf-8")
+                except OSError:
+                    pass
+                self.halt()
                 return "Server stopped."
+            self.stop_flag.unlink(missing_ok=True)
+            srcds, loop = self._find()
             if action == "restart" and srcds and loop:
                 self._kill(srcds["pid"])   # the start-server.cmd loop starts it again in ~5 s
                 return "Restarting. The server is back in about 10 seconds."
             if srcds or loop:
                 if action == "start":
                     return "The server is already running."
-                self.service_action(name, "stop")
+                self.halt()
                 time.sleep(1)
             busy = self.port_conflicts()
             if busy:
@@ -461,6 +503,27 @@ class WindowsSystem:
 
     def playit_running(self) -> bool:
         return any("playit" in p["name"].lower() for p in list_processes())
+
+    def watchdog_info(self) -> dict:
+        """Is windows\\watchdog.py running for this server (it holds watchdog.lock), and its settings."""
+        running = False
+        lock = self.dir / "watchdog.lock"
+        if lock.exists():
+            import msvcrt
+            try:
+                with open(lock, "a+b") as f:
+                    try:
+                        msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+                        msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+                    except OSError:
+                        running = True
+            except OSError:
+                pass
+        c = self._cfg()
+        last = tail_lines(self.dir / "watchdog.log", 4000)
+        return {"running": running, "autostart": c.get("autostart", "off") == "on",
+                "daily_restart": c.get("daily_restart", "05:00"), "stopped_on_purpose": self.stop_flag.exists(),
+                "last": last[-1] if last else ""}
 
     def sleep_minutes(self) -> dict:
         out = subprocess.run(["powercfg", "/query", "SCHEME_CURRENT", "SUB_SLEEP", "STANDBYIDLE"],

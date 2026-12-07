@@ -40,8 +40,9 @@ New to cloud servers? Follow the [Oracle Cloud step-by-step guide](docs/oracle-s
 
 No cloud account or card? Run the server on your Windows PC instead and make it public with
 playit.gg, no port forwarding needed: [windows/README.md](windows/README.md). It includes a map
-importer for downloaded `.zip`/`.rar`/`.7z` maps, fast map downloads for players (FastDL), and a fix
-for the lag Windows 11 causes by slowing down background programs.
+importer for downloaded `.zip`/`.rar`/`.7z` maps, fast map downloads for players (FastDL), a fix
+for the lag Windows 11 causes by slowing down background programs, and a watchdog that keeps the
+server running for days on its own (frozen server, closed windows, Valve updates, daily restart).
 
 ## Install
 

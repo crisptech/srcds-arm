@@ -431,6 +431,28 @@ class Diagnostics:
                              "A sleeping PC takes the server offline for everyone, even if people are playing.",
                              "Settings > System > Power > Screen and sleep: set \"When plugged in, put my device to "
                              "sleep after\" to Never. Turning off only the screen is fine.", str(sl)))
+        wd_fn = getattr(self.sys, "watchdog_info", None)
+        wd, _ = _safe(wd_fn, {}) if wd_fn else ({}, None)
+        if wd:
+            if wd.get("stopped_on_purpose"):
+                st, found = "info", "Leaving the server stopped (it was stopped on purpose)"
+            elif wd.get("running"):
+                st, found = "ok", "Running" + (f", daily restart at {wd['daily_restart']} when nobody is on"
+                                               if wd.get("daily_restart", "off") != "off" else "")
+            else:
+                st, found = "warn", "Not running"
+            out.append(check(G, "watchdog", "Watchdog", st, found,
+                             "A small window (CS:S watchdog) that keeps the server running while nobody looks after "
+                             "it: it starts it again if it freezes or its window is closed, restarts helper windows, "
+                             "installs Valve updates and restarts it once a day when it is empty. Its log is "
+                             "server\\watchdog.log.",
+                             "Start the server with server\\start-server.cmd; it starts the watchdog too.",
+                             wd.get("last", "")))
+            out.append(check(G, "autostart", "Starts with Windows", "ok" if wd.get("autostart") else "warn",
+                             "Yes, when you sign in" if wd.get("autostart") else "No",
+                             "After a Windows update restart or a power cut, the server only comes back by itself "
+                             "if it starts with Windows.",
+                             "Run windows\\setup.ps1 -SkipGameUpdate -Autostart on (no admin rights needed)."))
         return out
 
     def _win_security(self):

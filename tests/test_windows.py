@@ -126,6 +126,36 @@ class WindowsConfigTest(unittest.TestCase):
         self.assertFalse(t.is_alive(), "service_action('restart') deadlocked")
         self.assertIn("Starting", result["msg"])
 
+    def test_stop_marks_stopped_on_purpose_and_start_clears_it(self):
+        from unittest import mock
+        (self.dir / "start-server.cmd").write_text("@echo off")
+        ws = self.ws
+        ws._find = lambda: (None, None)
+        ws._kill = lambda pid, tree=False: None
+        ws.port_conflicts = lambda: []
+        self.assertIn("stopped", ws.service_action("css", "stop"))
+        self.assertTrue(ws.stop_flag.exists())
+        ws.halt()                                   # the watchdog's own restarts never mark it
+        self.assertTrue(ws.stop_flag.exists())
+        with mock.patch.object(winsys.subprocess, "Popen") as popen:
+            popen.return_value.pid = 1234
+            ws.service_action("css", "start")
+        self.assertFalse(ws.stop_flag.exists())
+        ws.halt()
+        self.assertFalse(ws.stop_flag.exists())
+
+    @unittest.skipUnless(IS_WIN, "Windows only")
+    def test_watchdog_info_sees_the_lock(self):
+        import msvcrt
+        info = self.ws.watchdog_info()
+        self.assertFalse(info["running"])
+        self.assertEqual(info["daily_restart"], "05:00")
+        with open(self.dir / "watchdog.lock", "a+b") as f:
+            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+            self.assertTrue(self.ws.watchdog_info()["running"])
+            msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+        self.assertFalse(self.ws.watchdog_info()["running"])
+
     def test_start_refuses_when_port_taken(self):
         self.ws._find = lambda: (None, None)
         self.ws.port_conflicts = lambda: [{"message": "Port 27015/UDP (game port) is in use by your CS:S game"}]

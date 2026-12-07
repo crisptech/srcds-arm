@@ -19,7 +19,18 @@ param(
     # Where players download custom maps (FastDL, windows\fastdl.py). Default: this PC's LAN address,
     # which works for players on this PC and network. For everyone else use a playit TCP tunnel URL.
     # 'off' turns FastDL off. Re-runs keep the last value.
-    [string]$DownloadUrl = ''
+    [string]$DownloadUrl = '',
+    # The watchdog restarts the server once a day at this time (HH:MM) when nobody is on, or 'off'.
+    # Default 05:00. Re-runs keep the last value.
+    [string]$DailyRestart = '',
+    # 'on' starts the server (through the watchdog) when you sign in to Windows, 'off' stops that.
+    # Default off. Re-runs keep the last value.
+    [ValidateSet('', 'on', 'off')][string]$Autostart = '',
+    # 'off' keeps the server off Steam's public server list (which shows the PC's home IP address,
+    # even behind a tunnel like playit.gg). But srcds then also stops answering server info queries,
+    # so websites, the admin panel and Steam favorites see it as offline; players can still join.
+    # Default on. Re-runs keep the last value.
+    [ValidateSet('', 'on', 'off')][string]$SteamList = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -80,7 +91,7 @@ $t0 = Get-Date
 $running = Get-Process srcds, srcds_win64 -ErrorAction SilentlyContinue |
     Where-Object { $_.Path -and $_.Path.StartsWith((Resolve-Path $GameDir).Path, [StringComparison]::OrdinalIgnoreCase) }
 if ($running) {
-    throw "The server is running. Stop it first (Stop in the admin panel, or close the server window), then run setup again."
+    throw "The server is running. Stop it first (server\stop-server.cmd or Stop in the admin panel), then run setup again."
 }
 
 # ---- 1. SteamCMD + game files -------------------------------------------------
@@ -177,8 +188,22 @@ $FastDLPort = 27080
 if (-not $DownloadUrl -and $old -and $old.PSObject.Properties.Name -contains 'download_url') { $DownloadUrl = $old.download_url }
 if (-not $DownloadUrl) { $DownloadUrl = "http://${lan}:$FastDLPort/" }
 if ($DownloadUrl -ne 'off' -and -not $DownloadUrl.EndsWith('/')) { $DownloadUrl += '/' }
+# Settings kept between runs unless given again.
+function Get-Kept([string]$Value, [string]$Key, [string]$Default) {
+    if ($Value) { return $Value }
+    if ($old -and $old.PSObject.Properties.Name -contains $Key -and $old.$Key) { return [string]$old.$Key }
+    return $Default
+}
+$DailyRestart = Get-Kept $DailyRestart 'daily_restart' '05:00'
+if ($DailyRestart -ne 'off' -and $DailyRestart -notmatch '^([01]?\d|2[0-3]):[0-5]\d$') { throw "-DailyRestart must look like 05:00, or be 'off'." }
+$Autostart = Get-Kept $Autostart 'autostart' 'off'
+$SteamList = Get-Kept $SteamList 'steam_list' 'on'
+
 $cfgLines = @('// Written by windows\setup.ps1. Do not edit: re-run the setup.', "rcon_password `"$pw`"")
 if ($DownloadUrl -ne 'off') { $cfgLines += "sv_downloadurl `"$DownloadUrl`"" } else { $cfgLines += 'sv_downloadurl ""' }
+# Steam's public list shows the address Steam sees, which is your home IP even behind a tunnel. With 0,
+# srcds also ignores server info queries (A2S). (Valve spells the setting "adverisement".)
+$cfgLines += "sv_allow_server_adverisement_to_master_server $(if ($SteamList -eq 'on') { 1 } else { 0 })"
 Set-Content -Encoding ascii (Join-Path $cfgDir 'srcds-arm.cfg') $cfgLines
 $serverCfg = Join-Path $cfgDir 'server.cfg'
 if (-not (Test-Path $serverCfg)) {
@@ -191,8 +216,10 @@ if (-not (Test-Path $serverCfg)) {
     )
 }
 
-# ---- 6. start script --------------------------------------------------------------
+# ---- 6. start, stop and helper scripts -----------------------------------------------
 $start = Join-Path $Dir 'start-server.cmd'
+$helpers = Join-Path $Dir 'start-helpers.cmd'
+$watchdog = "python `"$Repo\windows\watchdog.py`" --server `"%~dp0.`""
 $fastdlLines = @()
 if ($DownloadUrl -ne 'off') {
     # A second start while FastDL runs just exits (port taken), so this never runs twice.
@@ -205,18 +232,34 @@ if ($DownloadUrl -ne 'off') {
 $extrasLines = @(
     'if exist "%~dp0start-extras\*.cmd" for %%f in ("%~dp0start-extras\*.cmd") do call "%%~f"'
 )
+# Helper windows. The watchdog runs this file again when one of them died; copies that still run exit.
+Set-Content -Encoding ascii $helpers (@(
+    '@echo off',
+    'rem Written by windows\setup.ps1. Starts the helper windows (FastDL, add-ons).'
+) + $fastdlLines + $extrasLines)
+Set-Content -Encoding ascii (Join-Path $Dir 'stop-server.cmd') @(
+    '@echo off',
+    'rem Stops the CS:S server on purpose: the watchdog leaves it stopped until you start it again.',
+    "where python >nul 2>nul && $watchdog --stop || echo Python 3 is not installed: close the CS:S server window instead.",
+    'timeout /t 5 >nul'
+)
 Set-Content -Encoding ascii $start (@(
     '@echo off',
-    'rem Starts the CS:S server. Close this window (or type quit in it) to stop the server.',
+    'rem Starts the CS:S server. To stop it, use stop-server.cmd or Stop in the admin panel. If you close',
+    'rem this window instead, the watchdog starts the server again within a minute.',
     'cd /d "%~dp0css"',
-    "title CS:S server (port $Port)"
-) + $fastdlLines + $extrasLines + @(
+    "title CS:S server (port $Port)",
+    'call "%~dp0start-helpers.cmd"',
+    # cmd /c start: the watchdog must not be part of this window's process tree, or stopping the
+    # server would stop the watchdog too. A second watchdog exits at once.
+    "where python >nul 2>nul && cmd /c start `"CS:S watchdog`" /min $watchdog"
+) + @(
     ":loop",
     # Windows 11 slows background programs to ~20 server fps; boost.ps1 turns that off for each new srcds.
     "start `"`" /b powershell -NoProfile -ExecutionPolicy Bypass -File `"$Repo\windows\boost.ps1`" -Exe `"%~dp0css\$Exe`"",
     # -ip 0.0.0.0: without it srcds may pick a virtual adapter (WSL, Hyper-V, VPN) and be unreachable.
     "`"%~dp0css\$Exe`" -console -game cstrike -ip 0.0.0.0 -port $Port +clientport $($Port + 10) -nohltv +maxplayers $Slots +map $Map -nocrashdialog -strictportbind -condebug +exec srcds-arm.cfg",
-    'echo Server stopped. Restarting in 5 seconds (close this window to stop for good)...',
+    'echo Server stopped. Restarting in 5 seconds...',
     'timeout /t 5 >nul',
     'goto loop'
 ))
@@ -229,6 +272,7 @@ $cfgJson = [ordered]@{
     # and the alternatives clash with Steam (27031-27036).
     client_port = $Port + 10
     download_url = $DownloadUrl; fastdl_port = $FastDLPort
+    daily_restart = $DailyRestart; autostart = $Autostart; steam_list = $SteamList
 }
 # Keep settings that add-ons stored here; 'jailbreak' was the old built-in jailbreak switch.
 if ($old) {
@@ -246,10 +290,27 @@ Set-Content -Encoding ascii (Join-Path $Dir 'admin-panel.cmd') @(
     'pause'
 )
 
+# ---- 8. start with Windows ------------------------------------------------------------
+# A file in your Startup folder (no admin rights needed) that starts the watchdog when you sign in;
+# the watchdog then starts the server, unless it was stopped on purpose.
+$startupDir = [Environment]::GetFolderPath('Startup')
+$startupFile = Join-Path $startupDir "CS-S server ($([IO.Path]::GetFileName($Dir))).cmd"
+if ($Autostart -eq 'on') {
+    Set-Content -Encoding ascii $startupFile @(
+        '@echo off',
+        "rem Written by srcds-arm windows\setup.ps1 -Autostart on. Remove with -Autostart off.",
+        "start `"CS:S watchdog`" /min python `"$Repo\windows\watchdog.py`" --server `"$Dir`""
+    )
+} elseif (Test-Path $startupFile) {
+    Remove-Item -Force $startupFile
+}
+
 $mins = [math]::Round(((Get-Date) - $t0).TotalMinutes, 1)
 Write-Host ""
 Write-Host "Done in $mins min." -ForegroundColor Green
 Write-Host "  start:     $start"
+Write-Host "  stop:      $(Join-Path $Dir 'stop-server.cmd') (the watchdog keeps it running otherwise)"
+Write-Host "  watchdog:  daily restart $DailyRestart, start with Windows $Autostart, Steam server list $SteamList (log: $(Join-Path $Dir 'watchdog.log'))"
 Write-Host "  admin:     $(Join-Path $Dir 'admin-panel.cmd')"
 Write-Host "  game dir:  $GameDir"
 Write-Host "  RCON pass: $rconFile"

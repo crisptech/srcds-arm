@@ -7,7 +7,7 @@ Valve only ships the CS:S server for x86 PCs. srcds-arm runs it on ARM through
 [box64](https://github.com/ptitSeb/box64), an x86-64 emulator, and handles all the setup that
 usually takes an afternoon of forum posts.
 
-> **Status: early (0.1.0).** The Windows setup runs a live public server (with a jailbreak add-on).
+> **Status: early (0.2.0).** The Windows setup runs a live public server (with a jailbreak add-on).
 > The ARM64 Linux scripts are written and unit-tested, but have not been run on a real Ampere VM
 > yet. Performance claims wait for benchmark numbers in [docs/perf/](docs/perf/README.md).
 

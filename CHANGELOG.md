@@ -4,7 +4,9 @@ All notable changes to this project are documented here.
 
 ## Unreleased
 
-- Watchdog for the Windows server (`windows\watchdog.py`, starts with the server): starts the server again when it froze, was closed or is not running, restarts closed helper windows (FastDL, add-ons), installs Valve game updates with a 2-minute warning to players, and restarts the server once a day at 5:00 when nobody is on (`-DailyRestart`), keeping the last console log as `console.log.1`. Its log is `server\watchdog.log`.
+## 0.2.0 - 2026-12-07
+
+- Watchdog for the Windows server (`windows\watchdog.py`, starts with the server): starts the server again when it froze, was closed or is not running, restarts closed helper windows (FastDL, add-ons), installs Valve game updates with a 2-minute warning to players, and restarts the server once a day at 5:00 when nobody is on (`-DailyRestart`), keeping the last console log as `console.log.1`. Its log is `server\watchdog.log`. Measured on the live server: back 3.4 s after sign-in, 5.6 s after a crash, 24 to 31 s after its window was closed, 127 s after it froze, helper windows back in 72 s, game update with 8 s downtime, daily restart 1.5 s.
 - `server\stop-server.cmd` and Stop in the admin panel stop the server on purpose; the watchdog then leaves it stopped until it is started again.
 - New setup option `-Autostart on`: the server starts when you sign in to Windows (a file in your Startup folder, no admin rights needed), so it comes back after a Windows update restart or a power cut.
 - New setup option `-SteamList off` keeps the Windows server off Steam's public server list, which shows the PC's home IP address even behind a tunnel such as playit.gg. Default on: with it off, the server also stops answering server info queries, so websites, the admin panel and Steam favorites show it as offline (players can still join; tested live).

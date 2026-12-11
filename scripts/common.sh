@@ -9,13 +9,18 @@
 # A *_SHA256 left empty means "not pinned yet": the download still works but
 # the computed hash is printed with a warning so it can be pinned.
 # ---------------------------------------------------------------------------
-SRCDS_ARM_VERSION="0.2.0"
+SRCDS_ARM_VERSION="0.3.0"
 
 BOX64_VERSION="v0.4.4"
 BOX64_REPO="https://github.com/ptitSeb/box64.git"
 
 DEPOTDL_VERSION="3.4.0"
-DEPOTDL_URL="https://github.com/SteamRE/DepotDownloader/releases/download/DepotDownloader_${DEPOTDL_VERSION}/DepotDownloader-linux-arm64.zip"
+# DepotDownloader ships native builds for both server types: arm64 and x64.
+case "$(uname -m)" in
+  x86_64) DEPOTDL_PLATFORM="linux-x64";;
+  *)      DEPOTDL_PLATFORM="linux-arm64";;
+esac
+DEPOTDL_URL="https://github.com/SteamRE/DepotDownloader/releases/download/DepotDownloader_${DEPOTDL_VERSION}/DepotDownloader-${DEPOTDL_PLATFORM}.zip"
 DEPOTDL_SHA256=""
 
 STEAMCMD_URL="https://steamcdn-a.akamaihd.net/client/installer/steamcmd_linux.tar.gz"
@@ -95,6 +100,11 @@ load_instance() {
   [ -f "$env" ] || die "no instance '$1' (missing $env). Run install.sh --name $1 first."
   # shellcheck disable=SC1090
   . "$env"
+}
+
+# native_x86: true on an x86_64 machine, where srcds runs as is (no box64 needed).
+native_x86() {
+  [ "$(uname -m)" = x86_64 ]
 }
 
 # run_as_srcds CMD...: run a command as the unprivileged server user.

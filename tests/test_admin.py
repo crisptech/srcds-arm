@@ -138,6 +138,7 @@ class PanelHttpTest(unittest.TestCase):
         self.assertEqual(len([p for p in o["players"] if not p["bot"]]), 4)
         self.assertGreater(o["stats"]["fps"], 60)
         self.assertIn("de_dust2", o["maps"])
+        self.assertEqual(o["machine_arch"], "aarch64")   # the page names the machine from this, not a guess
 
     def test_say_is_sanitized(self):
         st, r, _ = self.action(action="say", message='hello"; quit')
@@ -237,9 +238,18 @@ class PanelHttpTest(unittest.TestCase):
 class FakeSys(DemoSystem):
     """Demo system with knobs for unhealthy states."""
 
-    def __init__(self, fps=66.6, mem_avail=8000, sm_loads=True, plugin_error=False):
+    def __init__(self, fps=66.6, mem_avail=8000, sm_loads=True, plugin_error=False, x86_vps=False, watchdog="active"):
         super().__init__()
         self.fps, self.mem_avail, self.sm_loads, self.plugin_error = fps, mem_avail, sm_loads, plugin_error
+        self.x86_vps, self.watchdog = x86_vps, watchdog
+
+    def unit_active(self, unit):
+        return self.watchdog if unit.startswith("srcds-watchdog@") else super().unit_active(unit)
+
+    def box64(self):
+        if self.x86_vps:
+            return {"installed": False}
+        return super().box64()
 
     def rcon(self, name, port, command):
         if command == "stats":
@@ -254,6 +264,8 @@ class FakeSys(DemoSystem):
     def machine(self):
         m = super().machine()
         m["mem_avail_mb"] = self.mem_avail
+        if self.x86_vps:
+            m.update(arch="x86_64", kernel="6.8.0-90-generic", cloud="", cpu="AMD EPYC-Genoa Processor")
         return m
 
 
@@ -278,6 +290,30 @@ class DiagnosticsLogicTest(unittest.TestCase):
         c = self.run_checks(plugin_error=True)["plugins"]
         self.assertEqual(c["status"], "fail")
         self.assertIn("hosties.smx", c["detail"])
+
+    def test_x86_vps_has_no_box64_or_oracle_checks(self):
+        checks = self.run_checks(x86_vps=True)
+        self.assertNotIn("box64", checks)                 # was a false "Problem: Not installed"
+        self.assertNotIn("idle", checks)                  # Oracle-only advice
+        self.assertIn("normal x86", checks["hw"]["explain"])
+        self.assertNotIn("Oracle", checks["disk"]["fix"])
+        self.assertEqual([c for c in checks.values() if c["status"] == "fail"], [])
+
+    def test_arm_oracle_keeps_box64_and_idle_checks(self):
+        checks = self.run_checks()
+        self.assertEqual(checks["box64"]["status"], "ok")
+        self.assertIn("idle", checks)
+        self.assertIn("ARM", checks["hw"]["explain"])
+
+    def test_watchdog_check(self):
+        self.assertEqual(self.run_checks()["watchdog"]["status"], "ok")
+        c = self.run_checks(watchdog="inactive")["watchdog"]
+        self.assertEqual(c["status"], "warn")
+        self.assertIn("srcds-watchdog@jb", c["fix"])
+
+    def test_local_address_is_an_ipv4_address(self):
+        from system import LinuxSystem
+        self.assertRegex(LinuxSystem.local_address(), r"^\d{1,3}(\.\d{1,3}){3}$")
 
     def test_report_format(self):
         checks = diagnostics.Diagnostics(FakeSys(fps=30), "jb").run()

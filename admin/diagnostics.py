@@ -101,9 +101,17 @@ class Diagnostics:
             out.append(check(G, "restarts", "Crash restarts", st,
                          "No crashes since it was started" if restarts == 0 else f"Crashed and restarted {restarts} time(s)",
                          "Counts how often the server crashed and was restarted automatically since it was "
-                         "last started by hand or by a reboot. A crash kicks everyone off for about 30 seconds.",
+                         "last started by hand or by a reboot. A crash kicks everyone off for about 10 seconds.",
                          "Look at the Console log around the time of the crash. A plugin you added recently is "
                          "the most common cause; try removing it."))
+            dog, _ = _safe(lambda: self.sys.unit_active(f"srcds-watchdog@{n}"), "unknown")
+            out.append(check(G, "watchdog", "Watchdog", "ok" if dog == "active" else "warn",
+                             "Running" if dog == "active" else f"Not running ({dog})",
+                             "The watchdog restarts the server when it freezes, installs Valve game updates after "
+                             "warning players, and restarts it once a day when nobody is on. Its log is in "
+                             f"/var/log/srcds-arm/watchdog-{n}.log.",
+                             f"Run: sudo systemctl enable --now srcds-watchdog@{n} (re-running install.sh also "
+                             "sets it up)."))
 
         if info:
             bots = f", {info['bots']} bots" if info.get("bots") else ""
@@ -307,15 +315,15 @@ class Diagnostics:
             else:
                 st, res = "ok", "Listening and allowed by the machine's firewall"
             out.append(check(G, f"port_{proto}", f"Port {port}/{proto.upper()} ({what})", st, res,
-                             f"Players connect to port {port}. It has to be open in two places: the firewall "
-                             "inside this machine (checked here) and Oracle's Security List in the cloud console "
-                             "(checked by the outside test below).",
+                             f"Players connect to port {port}. It has to be open in the firewall inside this "
+                             "machine (checked here) and, on some clouds, in the provider's firewall too, such as "
+                             "Oracle's Security List (checked by the outside test below).",
                              "If nothing is listening, the server is not running. If the firewall blocks it, run: "
                              f"sudo /opt/srcds-arm/scripts/firewall.sh {proto}:{port}"))
 
         out.append(self._outside(G, port))
 
-        if machine:
+        if machine and machine.get("cloud") == "oracle":
             cpu, mem_used = machine.get("cpu_busy_pct", 0), 100 - 100 * machine.get("mem_avail_mb", 0) / max(1, machine.get("mem_total_mb", 1))
             low = cpu < 20 and mem_used < 20
             out.append(check(G, "idle", "Oracle idle-reclaim risk (right now)", "warn" if low else "ok",
@@ -347,13 +355,18 @@ class Diagnostics:
             return self._win_machine(m)
         out = []
         cores = m.get("cores", 1) or 1
+        arm = m.get("arch", "") in ("aarch64", "arm64")
         out.append(check(G, "hw", "Hardware", "info",
                          f"{m.get('cpu', 'unknown')}, {cores} cores, {m.get('arch', '')}, {m.get('os', '')}",
                          "This is an ARM computer. CS:S was made for normal (x86) PCs, so a translator called box64 "
-                         "converts the game's code on the fly. That is what makes the free Oracle VM usable."))
-        b, _ = _safe(self.sys.box64, {})
+                         "converts the game's code on the fly. That is what makes the free Oracle VM usable." if arm
+                         else "This is a normal x86 computer, the kind CS:S was made for, so the game server runs "
+                         "as it is, with no translator in between."))
+        b, _ = _safe(self.sys.box64, {}) if arm else ({}, None)
         prof = self.inst.get("BOX64_PROFILE", "tuned")
-        if b.get("installed"):
+        if not arm:
+            pass
+        elif b.get("installed"):
             out.append(check(G, "box64", "box64 translator", "ok",
                              f"{b.get('version')}; settings: {prof}; translation cache {b.get('dynacache_mb', 0)} MB",
                              "box64 runs the x86 game on ARM. \"tuned\" means srcds-arm's settings for game servers "
@@ -382,8 +395,9 @@ class Diagnostics:
         st = "ok" if free > 5 else "warn" if free > 2 else "fail"
         out.append(check(G, "disk", "Disk space", st, f"{free:.1f} GB free of {m.get('disk_total_gb', 0):.1f} GB",
                          "Storage for the game, maps, logs and updates. Game updates need a few GB of room.",
-                         "Delete old maps or demo recordings, or grow the boot volume in the Oracle console "
-                         "(free tier allows up to 200 GB total)."))
+                         "Delete old maps or demo recordings, or grow the disk: "
+                         + ("in the Oracle console (free tier allows up to 200 GB total)." if m.get("cloud") == "oracle"
+                            else "pick a bigger plan in your VPS provider's control panel.")))
         out.append(check(G, "uptime", "Machine uptime", "info", _dur(m.get("uptime_s", 0)),
                          "How long since the machine last rebooted."))
         rr, _ = _safe(self.sys.reboot_required, False)

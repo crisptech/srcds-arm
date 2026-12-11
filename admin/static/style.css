@@ -42,9 +42,8 @@ p { margin: 0 0 12px; }
 .banner { background: var(--warn-bg); color: var(--warn); text-align: center; padding: 6px 16px; font-weight: 600; font-size: .9rem; }
 
 .top { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 16px 24px 8px; max-width: 1180px; margin: 0 auto; flex-wrap: wrap; }
-.brand { display: flex; gap: 12px; align-items: center; min-width: 0; }
-.logo { width: 38px; height: 38px; border-radius: 9px; background: var(--accent); color: var(--accent-text); display: grid; place-items: center; font-weight: 800; flex: none; }
-.title { font-weight: 700; font-size: 1.1rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.brand { min-width: 0; }
+.title { font-weight: 750; font-size: 1.3rem; line-height: 1.25; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sub { color: var(--muted); font-size: .88rem; }
 .top-right { display: flex; gap: 10px; align-items: center; }
 
@@ -53,7 +52,8 @@ p { margin: 0 0 12px; }
 .pill.warn { background: var(--warn-bg); color: var(--warn); }
 .pill.fail { background: var(--fail-bg); color: var(--fail); }
 
-.tabs { display: flex; gap: 4px; padding: 0 24px; max-width: 1180px; margin: 0 auto; border-bottom: 1px solid var(--line); overflow-x: auto; }
+.tabs { display: flex; gap: 4px; padding: 0 24px; max-width: 1180px; margin: 0 auto; border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; }
+.tabs::-webkit-scrollbar { display: none; }
 .tabs button { border: 0; background: none; color: var(--muted); padding: 10px 14px; font: inherit; font-weight: 600; cursor: pointer; border-bottom: 2px solid transparent; white-space: nowrap; }
 .tabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); }
 .tabs button:hover { color: var(--text); }
@@ -69,6 +69,8 @@ main { max-width: 1180px; margin: 0 auto; padding: 20px 24px 60px; }
 .stat .label { color: var(--muted); font-size: .85rem; font-weight: 600; }
 .stat .value { font-size: 1.7rem; font-weight: 750; letter-spacing: -.01em; line-height: 1.25; margin: 2px 0; overflow-wrap: anywhere; }
 .stat .value.small { font-size: 1.15rem; padding: 6px 0 4px; }
+/* Map names are one long word (ba_jail_electric_vip): one line, cut with ..., full name on hover. */
+#ov-map { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; }
 .stat .hint { color: var(--muted); font-size: .82rem; }
 .value.ok { color: var(--ok); } .value.warn { color: var(--warn); } .value.fail { color: var(--fail); }
 
@@ -88,7 +90,8 @@ input:focus, select:focus, textarea:focus, .btn:focus-visible, .tabs button:focu
 .btn.danger { color: var(--fail); border-color: var(--fail); background: transparent; }
 .btn.sm { padding: 4px 10px; font-size: .85rem; }
 .btn:disabled { opacity: .45; cursor: not-allowed; }
-.tag { font-size: .72rem; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); border: 1px solid var(--line); border-radius: 4px; padding: 1px 5px; vertical-align: middle; margin-left: 6px; }
+.err { color: var(--fail); background: var(--fail-bg); border-radius: 8px; padding: 8px 10px; margin: 12px 0 0; font-size: .92rem; overflow-wrap: anywhere; }
+.tag { font-size: .78rem; font-weight: 600; color: var(--muted); border: 1px solid var(--line); border-radius: 4px; padding: 1px 5px; vertical-align: middle; margin-left: 6px; }
 .check { display: flex; gap: 6px; align-items: center; color: var(--muted); font-size: .9rem; }
 
 .term { background: var(--term-bg); color: var(--term-text); border-radius: 8px; padding: 12px; font-size: .82rem; line-height: 1.45; overflow: auto; max-height: 260px; white-space: pre-wrap; word-break: break-word; margin: 12px 0 0; }
@@ -103,7 +106,7 @@ td.nowrap { white-space: nowrap; }
 td .bot { color: var(--muted); font-size: .8rem; margin-left: 6px; }
 
 .summary { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
-.group h3 { font-size: .8rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 22px 0 8px; }
+.group h3 { font-size: 1rem; color: var(--text); margin: 22px 0 8px; }
 .chk { background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--info); border-radius: 8px; margin-bottom: 8px; }
 .chk.ok { border-left-color: var(--ok); } .chk.warn { border-left-color: var(--warn); } .chk.fail { border-left-color: var(--fail); }
 .chk summary { list-style: none; cursor: pointer; padding: 12px 14px; display: grid; grid-template-columns: 110px 1fr auto; gap: 12px; align-items: center; }
@@ -117,7 +120,7 @@ td .bot { color: var(--muted); font-size: .8rem; margin-left: 6px; }
 .chk .more { color: var(--muted); font-size: .82rem; }
 .chk[open] .more { visibility: hidden; }
 .chk .body { padding: 0 14px 14px 136px; }
-.chk .body h4 { margin: 10px 0 2px; font-size: .82rem; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+.chk .body h4 { margin: 10px 0 2px; font-size: .88rem; color: var(--muted); }
 .chk .fix { background: var(--surface-2); border-radius: 8px; padding: 8px 10px; }
 .chk .term { max-height: 200px; }
 
@@ -144,5 +147,7 @@ dialog label { display: grid; gap: 4px; margin: 12px 0; font-size: .9rem; color:
   .top, .tabs, main { padding-left: 16px; padding-right: 16px; }
   .row { flex-wrap: wrap; }
   .stat .value { font-size: 1.35rem; }
+  .tabs { padding: 0 8px; gap: 0; }
+  .tabs button { padding: 10px 9px; }
   .hide-sm { display: none; }
 }

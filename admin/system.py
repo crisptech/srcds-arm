@@ -209,6 +209,11 @@ class LinuxSystem:
     # ---- machine ---------------------------------------------------------
     def machine(self) -> dict:
         info: dict = {"arch": os.uname().machine, "kernel": os.uname().release, "cores": os.cpu_count()}
+        try:   # Oracle Cloud marks its machines; used for Oracle-only advice
+            tag = Path("/sys/class/dmi/id/chassis_asset_tag").read_text().strip()
+        except OSError:
+            tag = ""
+        info["cloud"] = "oracle" if tag == "OracleCloud.com" or "oracle" in info["kernel"] else ""
         try:
             with open("/proc/cpuinfo", encoding="ascii", errors="replace") as f:
                 txt = f.read()
@@ -271,11 +276,23 @@ class LinuxSystem:
                 "dynacache_mb": round(size / 1048576, 1)}
 
     # ---- game queries ----------------------------------------------------
+    @staticmethod
+    def local_address() -> str:
+        """This machine's own address on its main network (srcds ignores server-browser queries
+        that come from 127.0.0.1). Connecting a UDP socket sends nothing; it only picks the route."""
+        import socket
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+                s.connect(("1.1.1.1", 53))
+                return s.getsockname()[0]
+        except OSError:
+            return "127.0.0.1"
+
     def query(self, port: int) -> dict:
-        return a2s_info("127.0.0.1", port, timeout=2)
+        return a2s_info(self.local_address(), port, timeout=2)
 
     def query_players(self, port: int) -> list[dict]:
-        return a2s_players("127.0.0.1", port, timeout=2)
+        return a2s_players(self.local_address(), port, timeout=2)
 
     def rcon_password(self, name: str) -> str:
         return (ETC_DIR / f"{name}.rcon").read_text().strip()

@@ -4,6 +4,18 @@ All notable changes to this project are documented here.
 
 ## Unreleased
 
+## 0.3.0 - 2026-12-11
+
+- The Linux installer now also runs on normal x86_64 servers (any cheap VPS), where srcds runs natively without box64. Tested on a 2-core x86_64 VPS with Ubuntu 24.04: clean install with SourceMod and FastDL in 67 s, server answering 5 s later.
+- Linux watchdog (`srcds-watchdog@NAME` service, installed and started with the server): restarts a frozen server, installs Valve game updates with a 2-minute warning to players, and restarts once a day when nobody is on (`--daily-restart`, default 05:00). Same decisions as the Windows watchdog; log in `/var/log/srcds-arm/`.
+- Fixed: installing SourceMod made the game's `cstrike` folder readable by root only, so the server could not start ("Unable to find gameinfo.txt").
+- Fixed: on x86_64 the server crashed while connecting to Steam with the `steamclient.so` that comes with the game; the installer now uses the current one from SteamCMD.
+- Fixed: tools on the server itself (watchdog, admin panel) could not reach the game server's RCON, because srcds only listened on the public IP. It now listens on all addresses (`-ip 0.0.0.0`).
+- Fixed: on Linux the admin panel showed a running server as "Starting" with no map or players, and the Health check reported "No answer to a server-browser query", because srcds ignores queries from 127.0.0.1. The panel now asks on the machine's own address. On the live x86 server the Health check went from 2 problems to 0 and from 4.0 s to 2.1 s.
+- Admin panel on x86_64 servers: no more "ARM computer", box64 or box32 labels, no box64 problem, and the Oracle-only advice (idle reclaim, disk size) only shows on Oracle Cloud.
+- Health check: whether the Linux watchdog is running, and problems are listed first under "Needs attention".
+- Admin panel: when the connection drops it says so and disables the buttons instead of showing old numbers; errors stay next to the button that failed; tabs keep their place in the address bar (refresh and Back work, arrow keys move between tabs); the browser tab shows the server's name; every field has a label for screen readers; the restart time now says about 10 seconds (measured 4 to 10 s); signed out, it shows only the sign-in notice.
+
 ## 0.2.0 - 2026-12-07
 
 - Watchdog for the Windows server (`windows\watchdog.py`, starts with the server): starts the server again when it froze, was closed or is not running, restarts closed helper windows (FastDL, add-ons), installs Valve game updates with a 2-minute warning to players, and restarts the server once a day at 5:00 when nobody is on (`-DailyRestart`), keeping the last console log as `console.log.1`. Its log is `server\watchdog.log`. Measured on the live server: back 3.4 s after sign-in, 5.6 s after a crash, 24 to 31 s after its window was closed, 127 s after it froze, helper windows back in 72 s, game update with 8 s downtime, daily restart 1.5 s.

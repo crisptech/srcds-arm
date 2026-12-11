@@ -11,11 +11,8 @@
 <div id="demo-banner" class="banner" hidden>Demo mode: example data, no real server is being controlled.</div>
 <header class="top">
   <div class="brand">
-    <span class="logo" aria-hidden="true">S</span>
-    <div>
-      <div class="title" id="srv-name">Server Admin</div>
-      <div class="sub" id="srv-sub">Connecting...</div>
-    </div>
+    <h1 class="title" id="srv-name">Server Admin</h1>
+    <div class="sub" id="srv-sub">Connecting...</div>
   </div>
   <div class="top-right">
     <select id="instance" aria-label="Server" hidden></select>
@@ -23,12 +20,12 @@
   </div>
 </header>
 
-<nav class="tabs" role="tablist">
-  <button role="tab" data-tab="overview" aria-selected="true">Overview</button>
-  <button role="tab" data-tab="players">Players</button>
-  <button role="tab" data-tab="health">Health check</button>
-  <button role="tab" data-tab="console">Console</button>
-  <button role="tab" data-tab="settings">Settings</button>
+<nav class="tabs" role="tablist" aria-label="Panel pages">
+  <button role="tab" id="t-overview" aria-controls="tab-overview" data-tab="overview" aria-selected="true">Overview</button>
+  <button role="tab" id="t-players" aria-controls="tab-players" data-tab="players" aria-selected="false" tabindex="-1">Players</button>
+  <button role="tab" id="t-health" aria-controls="tab-health" data-tab="health" aria-selected="false" tabindex="-1">Health check</button>
+  <button role="tab" id="t-console" aria-controls="tab-console" data-tab="console" aria-selected="false" tabindex="-1">Console</button>
+  <button role="tab" id="t-settings" aria-controls="tab-settings" data-tab="settings" aria-selected="false" tabindex="-1">Settings</button>
 </nav>
 
 <main>
@@ -39,7 +36,7 @@
   </div>
 
   <!-- OVERVIEW -->
-  <section id="tab-overview" class="tab">
+  <section id="tab-overview" class="tab" role="tabpanel" aria-labelledby="t-overview">
     <div class="grid stats">
       <div class="card stat"><div class="label">Status</div><div class="value" id="ov-state">...</div><div class="hint" id="ov-since"></div></div>
       <div class="card stat"><div class="label">Players</div><div class="value" id="ov-players">...</div><div class="hint" id="ov-bots"></div></div>
@@ -50,7 +47,7 @@
     <div class="grid two">
       <div class="card">
         <h2>Power</h2>
-        <p class="muted">Restarting kicks everyone for about 30 seconds. They can reconnect right away.</p>
+        <p class="muted">Restarting kicks everyone for about 10 seconds. They can reconnect right away.</p>
         <div class="row">
           <button class="btn primary" data-act="start">Start</button>
           <button class="btn" data-act="restart">Restart</button>
@@ -66,10 +63,10 @@
         </div>
       </div>
       <div class="card">
-        <h2>Message everyone</h2>
+        <h2 id="say-h">Message everyone</h2>
         <p class="muted">Shows up in the in-game chat as a message from Console.</p>
         <div class="row">
-          <input id="say-text" maxlength="200" placeholder="Server restarts in 5 minutes">
+          <input id="say-text" maxlength="200" placeholder="Server restarts in 5 minutes" aria-labelledby="say-h">
           <button class="btn primary" id="say-go">Send</button>
         </div>
       </div>
@@ -97,7 +94,7 @@
   </section>
 
   <!-- PLAYERS -->
-  <section id="tab-players" class="tab" hidden>
+  <section id="tab-players" class="tab" role="tabpanel" aria-labelledby="t-players" hidden>
     <div class="card">
       <h2>Players online</h2>
       <p class="muted">Kick removes a player but they can rejoin. Ban keeps them out (by Steam account).</p>
@@ -112,7 +109,7 @@
   </section>
 
   <!-- HEALTH -->
-  <section id="tab-health" class="tab" hidden>
+  <section id="tab-health" class="tab" role="tabpanel" aria-labelledby="t-health" hidden>
     <div class="card">
       <div class="row between">
         <div>
@@ -130,7 +127,7 @@
   </section>
 
   <!-- CONSOLE -->
-  <section id="tab-console" class="tab" hidden>
+  <section id="tab-console" class="tab" role="tabpanel" aria-labelledby="t-console" hidden>
     <div class="card">
       <div class="row between">
         <h2>Server log</h2>
@@ -139,11 +136,11 @@
       <pre id="log-out" class="term tall"></pre>
     </div>
     <div class="card">
-      <h2>Console command <span class="tag">advanced</span></h2>
+      <h2 id="rcon-h">Console command <span class="tag">advanced</span></h2>
       <p class="muted">Runs one command on the server, like typing in the server console. Examples:
         <code>status</code>, <code>sm plugins list</code>, <code>mp_timelimit 45</code>.</p>
       <div class="row">
-        <input id="rcon-cmd" maxlength="500" placeholder="status" autocomplete="off" spellcheck="false">
+        <input id="rcon-cmd" maxlength="500" placeholder="status" autocomplete="off" spellcheck="false" aria-labelledby="rcon-h">
         <button class="btn primary" id="rcon-go">Run</button>
       </div>
       <pre id="rcon-out" class="term" hidden></pre>
@@ -151,22 +148,22 @@
   </section>
 
   <!-- SETTINGS -->
-  <section id="tab-settings" class="tab" hidden>
+  <section id="tab-settings" class="tab" role="tabpanel" aria-labelledby="t-settings" hidden>
     <div class="card">
-      <h2>Public address</h2>
-      <p class="muted">The address players use to join, for example the one playit.gg shows
-        (<code>something.ply.gg:12345</code>). The panel shows it at the top, and the Health check uses it to test
-        whether players can really reach the server.</p>
+      <h2 id="addr-h">Public address</h2>
+      <p class="muted">The address players use to join: your VPS's IP and port (<code>203.0.113.10:27015</code>), a
+        domain, or the address a tunnel such as playit.gg shows (<code>something.ply.gg:12345</code>). The panel shows
+        it at the top, and the Health check uses it to test whether players can really reach the server.</p>
       <div class="row">
-        <input id="public-addr" maxlength="260" placeholder="something.ply.gg:12345" spellcheck="false" autocomplete="off">
+        <input id="public-addr" maxlength="260" placeholder="203.0.113.10:27015" spellcheck="false" autocomplete="off" aria-labelledby="addr-h">
         <button class="btn primary" id="public-save">Save</button>
       </div>
     </div>
     <div class="card">
-      <h2>Server settings (server.cfg)</h2>
+      <h2 id="cfg-h">Server settings (server.cfg)</h2>
       <p class="muted">One setting per line, like <code>hostname "My Server"</code>. Lines starting with <code>//</code> are notes.
         Saving keeps a backup of the old file. Changes apply on the next map change or restart.</p>
-      <textarea id="cfg-text" spellcheck="false" rows="18"></textarea>
+      <textarea id="cfg-text" spellcheck="false" rows="18" aria-labelledby="cfg-h"></textarea>
       <div class="row">
         <button class="btn primary" id="cfg-save">Save</button>
         <span class="muted" id="cfg-path"></span>

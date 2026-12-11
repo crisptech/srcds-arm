@@ -16,6 +16,7 @@ import argparse
 import hmac
 import json
 import mimetypes
+import platform
 import re
 import secrets
 import sys
@@ -31,7 +32,7 @@ sys.path.insert(0, str(HERE))
 from diagnostics import Diagnostics, report  # noqa: E402
 from system import MAP_RE, clean_text, parse_status  # noqa: E402
 
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 STATIC = HERE / "static"
 STATIC_FILES = {"/": "index.html", "/index.html": "index.html", "/app.js": "app.js", "/style.css": "style.css"}
 MAX_BODY = 256 * 1024
@@ -92,6 +93,7 @@ class Panel:
         out = {"name": name, "port": port, "slots": int(inst.get("SLOTS", 0)), "arch": inst.get("ARCH"),
                "box64_profile": inst.get("BOX64_PROFILE"), "fastdl": inst.get("FASTDL") == "1",
                "platform": getattr(self.sys, "platform", "linux"), "lan_ip": inst.get("LAN_IP", ""),
+               "machine_arch": getattr(self.sys, "machine_arch", "") or platform.machine(),
                "public_address": (self.sys.get_settings(name) or {}).get("public_address", "")}
         try:
             out["service"] = self.sys.service(name)

@@ -40,6 +40,8 @@ else
   export BOX64_RCFILE="${ETC_DIR}/empty.box64rc"
 fi
 
+# -ip 0.0.0.0: without it srcds binds only the public IP, and local tools (rcon from the watchdog
+# and the admin panel on 127.0.0.1) are refused.
 args=(
   -game cstrike
   -console
@@ -47,6 +49,7 @@ args=(
   -norestart
   -nobreakpad
   -strictportbind
+  -ip 0.0.0.0
   -port "$PORT"
   +clientport "$CLIENT_PORT"
   +tv_port "$TV_PORT"
@@ -55,7 +58,12 @@ args=(
   +exec srcds-arm.cfg
 )
 
-echo "srcds-arm: starting '$NAME' ($ARCH, box64 profile: ${BOX64_PROFILE:-tuned}) on port $PORT"
 # EXTRA_ARGS is intentionally word-split so it can hold several arguments.
+if native_x86; then
+  echo "srcds-arm: starting '$NAME' ($ARCH, native) on port $PORT"
+  # shellcheck disable=SC2086
+  exec "./$BIN" "${args[@]}" ${EXTRA_ARGS:-}
+fi
+echo "srcds-arm: starting '$NAME' ($ARCH, box64 profile: ${BOX64_PROFILE:-tuned}) on port $PORT"
 # shellcheck disable=SC2086
 exec box64 "./$BIN" "${args[@]}" ${EXTRA_ARGS:-}

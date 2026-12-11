@@ -23,6 +23,7 @@ players : {n} humans, {b} bots ({slots} max)
 class DemoSystem:
     demo = True
     platform = "linux"
+    machine_arch = "aarch64"
     srcds_home = "/srv/srcds"
 
     def __init__(self):
@@ -79,7 +80,7 @@ class DemoSystem:
 
     # ---- machine ---------------------------------------------------------
     def machine(self):
-        return {"arch": "aarch64", "kernel": "6.8.0-1018-oracle", "cores": 2, "cpu": "Ampere Altra (Neoverse N1)",
+        return {"arch": "aarch64", "kernel": "6.8.0-1018-oracle", "cloud": "oracle", "cores": 2, "cpu": "Ampere Altra (Neoverse N1)",
                 "os": "Ubuntu 24.04.1 LTS", "uptime_s": 9 * 86400 + 4 * 3600, "load": [0.62, 0.58, 0.51],
                 "mem_total_mb": 11960, "mem_avail_mb": 10480, "swap_total_mb": 0, "swap_free_mb": 0,
                 "disk_total_gb": 47.4, "disk_free_gb": 38.9, "cpu_busy_pct": 24.0, "net_rx_kbps": 41.2, "net_tx_kbps": 188.6}

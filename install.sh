@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# srcds-arm installer: Counter-Strike: Source dedicated server on ARM64 Linux.
+# srcds-arm installer: Counter-Strike: Source dedicated server on ARM64 Linux (through box64)
+# or on a normal x86_64 Linux server (native, no emulation).
 #
 #   git clone https://github.com/crisptech/srcds-arm && cd srcds-arm
 #   sudo ./install.sh --name css --slots 32 --sourcemod
@@ -26,6 +27,7 @@ FIREWALL=1
 START=1
 ADMIN=1
 SKIP_DOWNLOAD=0
+DAILY_RESTART="05:00"
 
 usage() {
   cat <<EOF
@@ -37,13 +39,15 @@ Usage: sudo ./install.sh [options]
   --port PORT          game port, UDP+TCP (default: ${PORT})
   --slots N            max players (default: ${SLOTS})
   --map MAP            start map (default: ${MAP})
-  --arch x64|x86       server build to run: x64 (default, box64) or x86 (box64's box32 mode)
-  --box64 tuned|default  box64 settings: our tuned srcds profile (default) or box64 defaults
+  --arch x64|x86       server build to run: x64 (default) or x86 (32-bit; on ARM through box32)
+  --box64 tuned|default  ARM only: our tuned box64 profile (default) or box64 defaults
   --sourcemod          also install Metamod:Source + SourceMod
   --sourcetv           open the SourceTV port (game port + 5)
   --fastdl             serve custom maps/materials over HTTP with nginx
   --fastdl-port PORT   FastDL HTTP port (default: ${FASTDL_PORT})
   --public-ip IP       public IP for sv_downloadurl (auto-detected with --fastdl if omitted)
+  --daily-restart HH:MM  watchdog restarts the server once a day at this time when nobody is on,
+                       or 'off' (default: ${DAILY_RESTART}, server time zone)
   --no-firewall        do not touch iptables/ufw
   --no-start           install everything but do not start the service
   --no-admin           do not install the admin panel (srcds-admin, 127.0.0.1 only)
@@ -67,6 +71,7 @@ while [ $# -gt 0 ]; do
     --fastdl) FASTDL=1; shift;;
     --fastdl-port) FASTDL_PORT="$2"; shift 2;;
     --public-ip) PUBLIC_IP="$2"; shift 2;;
+    --daily-restart) DAILY_RESTART="$2"; shift 2;;
     --no-firewall) FIREWALL=0; shift;;
     --no-start) START=0; shift;;
     --no-admin) ADMIN=0; shift;;
@@ -82,8 +87,10 @@ case "$BOX64_PROFILE" in tuned|default) ;; *) die "--box64 must be tuned or defa
 for n in "$PORT" "$SLOTS" "$FASTDL_PORT"; do
   case "$n" in ''|*[!0-9]*) die "not a number: '$n'";; esac
 done
-[ "$SLOTS" -ge 1 ] && [ "$SLOTS" -le 64 ] || die "--slots must be 1..64"
+if [ "$SLOTS" -lt 1 ] || [ "$SLOTS" -gt 64 ]; then die "--slots must be 1..64"; fi
 case "$MAP" in ''|*[!A-Za-z0-9_-]*) die "invalid map name '$MAP'";; esac
+case "$DAILY_RESTART" in off|[0-9]:[0-5][0-9]|[01][0-9]:[0-5][0-9]|2[0-3]:[0-5][0-9]) ;;
+  *) die "--daily-restart must look like 05:00 or be 'off'";; esac
 
 GAMEDIR="${SRCDS_HOME}/${NAME}"
 TV_PORT=$((PORT + 5))
@@ -93,9 +100,11 @@ CLIENT_PORT=$((PORT - 10))
 preflight() {
   require_root
   local m; m="$(uname -m)"
-  if [ "$m" != "aarch64" ] && [ "${SRCDS_ARM_ALLOW_ANY_ARCH:-0}" != "1" ]; then
-    die "this machine is $m; srcds-arm is for aarch64 (on x86_64, run srcds natively)"
-  fi
+  case "$m" in
+    aarch64) ;;
+    x86_64) log "x86_64 machine: srcds runs natively, box64 is not needed" ;;
+    *) [ "${SRCDS_ARM_ALLOW_ANY_ARCH:-0}" = "1" ] || die "this machine is $m; srcds-arm supports aarch64 and x86_64" ;;
+  esac
   need_cmd apt-get
   need_cmd systemctl
 }
@@ -104,11 +113,18 @@ install_packages() {
   log "installing packages"
   export DEBIAN_FRONTEND=noninteractive
   apt-get update -qq
-  apt-get install -y -qq --no-install-recommends \
-    ca-certificates curl unzip git cmake make gcc g++ python3 bzip2 iptables procps >/dev/null
+  local pkgs=(ca-certificates curl unzip python3 bzip2 iptables procps)
+  if native_x86; then
+    # The 32-bit server (and SourceMod's 32-bit parts) need the 32-bit C/C++ runtime.
+    pkgs+=(lib32gcc-s1 lib32stdc++6 lib32z1)
+  else
+    pkgs+=(git cmake make gcc g++)   # to build box64
+  fi
+  apt-get install -y -qq --no-install-recommends "${pkgs[@]}" >/dev/null
 }
 
 install_box64() {
+  native_x86 && return 0
   local want="${BOX64_VERSION#v}"
   if command -v box64 >/dev/null 2>&1 && grep -q "v${want}" <<<"$(box64 --version 2>/dev/null)"; then
     log "box64 ${BOX64_VERSION} already installed"
@@ -147,7 +163,7 @@ install_toolkit() {
     rm -rf "${OPT_DIR:?}/$d"
     cp -R "$HERE/$d" "$OPT_DIR/$d"
   done
-  chmod 755 "$OPT_DIR"/scripts/*.sh "$OPT_DIR/scripts/srcds-start" "$OPT_DIR"/bench/*.sh
+  chmod 755 "$OPT_DIR"/scripts/*.sh "$OPT_DIR/scripts/srcds-start" "$OPT_DIR/scripts/srcds-watchdog" "$OPT_DIR"/bench/*.sh
   install -m 644 "$HERE/box64/srcds.box64rc" "$ETC_DIR/srcds.box64rc"
   : > "$ETC_DIR/empty.box64rc"
   echo "$SRCDS_ARM_VERSION" > "$OPT_DIR/VERSION"
@@ -158,9 +174,10 @@ install_depotdownloader() {
   if [ -x "$dir/DepotDownloader" ] && [ "$(cat "$dir/.version" 2>/dev/null)" = "$DEPOTDL_VERSION" ]; then
     return
   fi
-  fetch "$DEPOTDL_URL" "${DOWNLOAD_DIR}/DepotDownloader-${DEPOTDL_VERSION}-linux-arm64.zip" "$DEPOTDL_SHA256"
+  local zip="${DOWNLOAD_DIR}/DepotDownloader-${DEPOTDL_VERSION}-${DEPOTDL_PLATFORM}.zip"
+  fetch "$DEPOTDL_URL" "$zip" "$DEPOTDL_SHA256"
   rm -rf "$dir"; mkdir -p "$dir"
-  unzip -q -o "${DOWNLOAD_DIR}/DepotDownloader-${DEPOTDL_VERSION}-linux-arm64.zip" -d "$dir"
+  unzip -q -o "$zip" -d "$dir"
   chmod 755 "$dir/DepotDownloader"
   echo "$DEPOTDL_VERSION" > "$dir/.version"
 }
@@ -185,7 +202,22 @@ link_steamclient() {
   if [ "$ARCH" = x64 ]; then sdk="$SRCDS_HOME/.steam/sdk64"; lib="linux64"
   else sdk="$SRCDS_HOME/.steam/sdk32"; lib="linux32"; fi
   mkdir -p "$sdk"
-  if [ "$ARCH" = x64 ] && [ -f "$GAMEDIR/bin/linux64/steamclient.so" ]; then
+  if native_x86; then
+    # The steamclient.so that comes with the game is too old: srcds crashes (SIGSEGV) right after
+    # "Initializing Steam libraries". SteamCMD fetches the current one the first time it runs.
+    local scmd="$SRCDS_HOME/steamcmd"
+    if [ ! -f "$scmd/$lib/steamclient.so" ]; then
+      fetch "$STEAMCMD_URL" "${DOWNLOAD_DIR}/steamcmd_linux.tar.gz"
+      mkdir -p "$scmd"
+      tar -xzf "${DOWNLOAD_DIR}/steamcmd_linux.tar.gz" -C "$scmd"
+      chown -R "$SRCDS_USER:$SRCDS_USER" "$scmd"
+      log "running SteamCMD once to get the current steamclient.so"
+      run_as_srcds env HOME="$SRCDS_HOME" "$scmd/steamcmd.sh" +quit >/dev/null 2>&1 || true
+    fi
+    [ -f "$scmd/$lib/steamclient.so" ] || die "SteamCMD did not produce $scmd/$lib/steamclient.so"
+    found="$scmd/$lib/steamclient.so"
+    ln -sf "$found" "$sdk/steamclient.so"
+  elif [ "$ARCH" = x64 ] && [ -f "$GAMEDIR/bin/linux64/steamclient.so" ]; then
     found="$GAMEDIR/bin/linux64/steamclient.so"
   elif [ "$ARCH" = x86 ] && [ -f "$GAMEDIR/bin/steamclient.so" ]; then
     found="$GAMEDIR/bin/steamclient.so"
@@ -217,6 +249,8 @@ MAP=${MAP}
 BOX64_PROFILE=${BOX64_PROFILE}
 FASTDL=${FASTDL}
 FASTDL_PORT=${FASTDL_PORT}
+# Watchdog: restart once a day at this time (server time zone) when nobody is on, or 'off'
+DAILY_RESTART=${DAILY_RESTART}
 # Extra srcds arguments, e.g. EXTRA_ARGS="+sv_lan 0 +sv_pure 1"
 EXTRA_ARGS=
 EOF
@@ -291,11 +325,13 @@ setup_fastdl() {
 
 install_service() {
   install -m 644 "$HERE/systemd/srcds@.service" /etc/systemd/system/srcds@.service
+  install -m 644 "$HERE/systemd/srcds-watchdog@.service" /etc/systemd/system/srcds-watchdog@.service
   systemctl daemon-reload
-  systemctl enable "srcds@${NAME}" >/dev/null 2>&1
+  systemctl enable "srcds@${NAME}" "srcds-watchdog@${NAME}" >/dev/null 2>&1
   if [ "$START" = 1 ]; then
-    log "starting srcds@${NAME}"
+    log "starting srcds@${NAME} and its watchdog"
     systemctl restart "srcds@${NAME}"
+    systemctl restart "srcds-watchdog@${NAME}"
   fi
 }
 

@@ -21,6 +21,9 @@ fetch "$SM_URL" "${DOWNLOAD_DIR}/${SM_FILE}" "$SM_SHA256"
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
+# 'cp -a "$tmp/." "$DEST/"' below also gives $DEST the temp folder's owner and mode (root, 700),
+# which locks the server out of its own game folder. Make the temp folder look like $DEST.
+chown "$SRCDS_USER:$SRCDS_USER" "$tmp"; chmod 755 "$tmp"
 tar -xzf "${DOWNLOAD_DIR}/${MMS_FILE}" -C "$tmp"
 tar -xzf "${DOWNLOAD_DIR}/${SM_FILE}" -C "$tmp"
 

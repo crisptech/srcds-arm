@@ -1,0 +1,14 @@
+[Unit]
+Description=srcds-arm watchdog for %i (frozen server, game updates, daily restart)
+Documentation=https://github.com/crisptech/srcds-arm
+After=srcds@%i.service
+
+[Service]
+Type=simple
+# Root: it starts and stops srcds@%i and installs game updates. Its log: /var/log/srcds-arm/.
+ExecStart=/usr/bin/python3 /opt/srcds-arm/scripts/srcds-watchdog %i
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

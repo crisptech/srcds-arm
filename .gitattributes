@@ -8,6 +8,7 @@
 *.conf          text eol=lf
 Dockerfile      text eol=lf
 scripts/srcds-start text eol=lf
+scripts/srcds-watchdog text eol=lf
 .shellcheckrc   text eol=lf
 
 # Runs on Windows: always CRLF.

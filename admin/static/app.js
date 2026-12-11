@@ -2,6 +2,9 @@
 
 // The token arrives once in the URL fragment (#token=...&outside=ok), which browsers never send
 // to the server. We keep it for this tab only and remove it from the address bar.
+const TABS = ["overview", "players", "health", "console", "settings"];
+const tabFromHash = () => (TABS.includes(location.hash.slice(1)) ? location.hash.slice(1) : "overview");
+const START_TAB = tabFromHash();
 const params = new URLSearchParams(location.hash.slice(1));
 let TOKEN = params.get("token") || "";
 let OUTSIDE = params.get("outside") || "";
@@ -9,7 +12,8 @@ try {
   if (TOKEN) { sessionStorage.setItem("token", TOKEN); sessionStorage.setItem("outside", OUTSIDE); }
   else { TOKEN = sessionStorage.getItem("token") || ""; OUTSIDE = sessionStorage.getItem("outside") || ""; }
 } catch (e) { /* storage blocked: the token still works until the tab closes */ }
-if (location.hash) history.replaceState(null, "", location.pathname);
+// Keep only the page name in the address bar (#players), so refresh and Back work.
+if (location.hash) history.replaceState(null, "", START_TAB === "overview" ? location.pathname : `#${START_TAB}`);
 
 const $ = (id) => document.getElementById(id);
 let NAME = "";
@@ -36,6 +40,28 @@ function toast(msg, isError = false) {
   toast.timer = setTimeout(() => { t.hidden = true; }, isError ? 7000 : 3500);
 }
 
+function signedOut() {
+  $("signin").hidden = false;
+  document.querySelector(".tabs").hidden = true;
+  document.querySelectorAll(".tab").forEach((s) => { s.hidden = true; });
+  $("srv-sub").textContent = "Not signed in";
+  $("state-pill").hidden = true;
+}
+
+// Errors stay next to the control that failed (in its card) until the next try.
+function showError(anchor, msg) {
+  const card = anchor && anchor.closest(".card");
+  if (!card) { toast(msg, true); return; }
+  let p = card.querySelector(":scope > .err");
+  if (!p) { p = el("p", { class: "err", role: "alert" }); card.append(p); }
+  p.textContent = msg;
+  p.hidden = false;
+}
+function clearError(anchor) {
+  const p = anchor && anchor.closest(".card") && anchor.closest(".card").querySelector(":scope > .err");
+  if (p) p.hidden = true;
+}
+
 async function api(path, body) {
   const opts = { headers: { "X-Panel-Token": TOKEN } };
   if (body !== undefined) {
@@ -44,20 +70,21 @@ async function api(path, body) {
     opts.body = JSON.stringify(body);
   }
   const res = await fetch(path, opts);
-  if (res.status === 401) { $("signin").hidden = false; throw new Error("Not signed in"); }
+  if (res.status === 401) { signedOut(); throw new Error("Not signed in"); }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
   return data;
 }
 
-async function act(action, extra = {}, button) {
+async function act(action, extra = {}, button, anchor = button) {
   if (button) button.disabled = true;
+  clearError(anchor);
   try {
     const r = await api("/api/action", { name: NAME, action, ...extra });
     if (r.message) toast(r.message);
     return r;
   } catch (e) {
-    toast(e.message, true);
+    showError(anchor, e.message);
     throw e;
   } finally {
     if (button) button.disabled = false;
@@ -66,7 +93,11 @@ async function act(action, extra = {}, button) {
 
 // ---------------------------------------------------------------- tabs
 function showTab(name) {
-  document.querySelectorAll(".tabs button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === name)));
+  document.querySelectorAll(".tabs button").forEach((b) => {
+    const on = b.dataset.tab === name;
+    b.setAttribute("aria-selected", String(on));
+    b.tabIndex = on ? 0 : -1;
+  });
   document.querySelectorAll(".tab").forEach((s) => { s.hidden = s.id !== `tab-${name}`; });
   clearInterval(logTimer);
   if (name === "console") { loadLogs(); logTimer = setInterval(() => { if ($("log-follow").checked) loadLogs(); }, 5000); }
@@ -74,7 +105,23 @@ function showTab(name) {
   if (name === "settings") loadConfig();
   if (name === "players" && lastOverview) renderPlayers(lastOverview.players);
 }
-document.querySelectorAll(".tabs button").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.tab)));
+function openTab(name) {
+  if (tabFromHash() !== name) history.pushState(null, "", name === "overview" ? location.pathname : `#${name}`);
+  showTab(name);
+}
+document.querySelectorAll(".tabs button").forEach((b) => b.addEventListener("click", () => openTab(b.dataset.tab)));
+window.addEventListener("popstate", () => showTab(tabFromHash()));
+// Arrow keys move between tabs, as in any tab bar.
+document.querySelector(".tabs").addEventListener("keydown", (e) => {
+  const i = TABS.indexOf(document.activeElement.dataset.tab);
+  if (i < 0) return;
+  const j = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: TABS.length - 1 }[e.key];
+  if (j === undefined) return;
+  e.preventDefault();
+  const next = TABS[(j + TABS.length) % TABS.length];
+  openTab(next);
+  document.querySelector(`[data-tab="${next}"]`).focus();
+});
 
 // ---------------------------------------------------------------- overview
 function fmtSince(since) {
@@ -89,11 +136,12 @@ function fmtSince(since) {
 
 async function loadOverview() {
   let o;
-  try { o = await api(`/api/overview?name=${encodeURIComponent(NAME)}`); } catch (e) { $("srv-sub").textContent = e.message; return; }
+  try { o = await api(`/api/overview?name=${encodeURIComponent(NAME)}`); } catch (e) { showDisconnected(e.message); return; }
   lastOverview = o;
   const svc = o.service || {};
   const running = svc.active === "active";
-  const answering = !!o.info;
+  // Up if it answers the server-browser query, or the admin connection (RCON) lists its players.
+  const answering = !!o.info || Array.isArray(o.players);
   let state = "Stopped", cls = "fail";
   if (running && answering) { state = "Online"; cls = "ok"; }
   else if (running) { state = "Starting"; cls = "warn"; }
@@ -108,11 +156,13 @@ async function loadOverview() {
   document.querySelector('[data-act="restart"]').disabled = !running;
 
   $("srv-name").textContent = o.info ? o.info.name : `Server "${o.name}"`;
+  document.title = `${$("srv-name").textContent} · admin`;
   const pub = o.status && o.status.udp_ip ? (o.status.udp_ip.match(/public ip: ([\d.]+)/) || [])[1] : "";
   const where = o.public_address ? `connect ${o.public_address}`
     : o.platform === "windows" ? `this PC, ${o.lan_ip || "LAN"}:${o.port} (add your playit address in Settings)`
     : pub ? `connect ${pub}:${o.port}` : `port ${o.port}`;
-  const host = o.platform === "windows" ? "Windows PC" : "ARM";
+  const arm = /^(aarch64|arm64)$/i.test(o.machine_arch || "");
+  const host = o.platform === "windows" ? "Windows PC" : arm ? "ARM (box64)" : "Linux";
   $("srv-sub").textContent = `${where} · CS:S ${o.arch === "x86" ? "32-bit" : "64-bit"} on ${host}`;
 
   const humans = (o.players || []).filter((p) => !p.bot).length;
@@ -120,6 +170,7 @@ async function loadOverview() {
   $("ov-players").textContent = o.info ? `${o.info.players} / ${o.info.max_players}` : "-";
   $("ov-bots").textContent = o.players ? `${humans} people, ${bots} bots` : "";
   $("ov-map").textContent = o.info ? o.info.map : "-";
+  $("ov-map").title = o.info ? o.info.map : "";
   const fps = o.stats && typeof o.stats.fps === "number" ? o.stats.fps : null;
   $("ov-fps").textContent = fps === null ? "-" : fps.toFixed(1);
   $("ov-fps").className = "value " + (fps === null ? "" : fps >= 60 ? "ok" : fps >= 45 ? "warn" : "fail");
@@ -136,19 +187,34 @@ async function loadOverview() {
   if (document.activeElement !== $("bots-n")) $("bots-n").value = String(bots);
   $("fastdl-btn").hidden = !o.fastdl;
   if (!$("tab-players").hidden) renderPlayers(o.players);
-  renderAbout(o);
+  renderAbout(o, arm);
 }
 
-function renderAbout(o) {
+// The panel lost its connection (SSH tunnel closed, panel stopped): say so instead of showing old numbers.
+function showDisconnected(msg) {
+  if (!$("signin").hidden) return;
+  $("srv-sub").textContent = `Lost the connection to the panel (${msg}). It retries every 10 seconds; `
+    + "if it stays like this, close this tab and open the panel again.";
+  $("state-pill").textContent = "Not connected";
+  $("state-pill").className = "pill";
+  $("ov-state").textContent = "Unknown";
+  $("ov-state").className = "value";
+  $("ov-since").textContent = "the panel lost its connection";
+  for (const id of ["ov-players", "ov-map", "ov-fps"]) { $(id).textContent = "-"; $(id).className = $(id).className.replace(/ (ok|warn|fail)$/, ""); }
+  $("ov-bots").textContent = "";
+  document.querySelectorAll("[data-act]").forEach((b) => { b.disabled = true; });
+}
+
+function renderAbout(o, arm) {
   const rows = [
     ["Server name", o.info ? o.info.name : "-"],
     ["Instance", o.name],
     ["Game port", String(o.port)],
     ["Max players", String(o.slots)],
-    ["Runs on", o.platform === "windows" ? `this Windows PC (${o.lan_ip})` : "Linux ARM server (box64)"],
+    ["Runs on", o.platform === "windows" ? `this Windows PC (${o.lan_ip})` : arm ? "Linux ARM server (box64)" : `Linux server (${o.machine_arch || "x86_64"})`],
     ["Public address", o.public_address || "not set"],
-    ["Server build", o.arch === "x86" ? (o.platform === "windows" ? "32-bit" : "32-bit (box32 mode)") : "64-bit"],
-    ...(o.platform === "windows" ? [] : [["box64 settings", o.box64_profile || "tuned"]]),
+    ["Server build", o.arch === "x86" ? (arm ? "32-bit (box32 mode)" : "32-bit") : "64-bit"],
+    ...(arm ? [["box64 settings", o.box64_profile || "tuned"]] : []),
     ["Game version", o.info ? o.info.version : "-"],
     ["SteamID / VAC", o.info ? (o.info.vac ? "VAC secured" : "not VAC secured") : "-"],
     ["Fast map downloads", o.fastdl ? "on" : "off"],
@@ -159,7 +225,7 @@ function renderAbout(o) {
 document.querySelectorAll("[data-act]").forEach((b) => b.addEventListener("click", async () => {
   const a = b.dataset.act;
   if (a === "stop" && !confirm("Stop the server? Everyone is disconnected and nobody can join until you start it again.")) return;
-  if (a === "restart" && !confirm("Restart the server? Players are disconnected for about 30 seconds.")) return;
+  if (a === "restart" && !confirm("Restart the server? Players are disconnected for about 10 seconds.")) return;
   await act(a, {}, b).catch(() => {});
   setTimeout(loadOverview, 1500);
 }));
@@ -248,7 +314,7 @@ function ban(p) {
   $("ban-reason").value = "";
   d.onclose = async () => {
     if (d.returnValue !== "ok") return;
-    await act("ban", { userid: p.userid, minutes: Number($("ban-len").value), reason: $("ban-reason").value }).catch(() => {});
+    await act("ban", { userid: p.userid, minutes: Number($("ban-len").value), reason: $("ban-reason").value }, null, $("players-body")).catch(() => {});
     loadOverview();
   };
   d.showModal();
@@ -272,9 +338,13 @@ async function runDiagnostics() {
       el("span", { class: "pill" }, `${s.info} FYI`),
       el("span", { class: "muted" }, `Checked in ${d.elapsed} s. Click any line for an explanation.`),
     );
-    const groups = [];
-    for (const g of [...new Set(d.checks.map((c) => c.group))]) {
-      const items = d.checks.filter((c) => c.group === g);
+    // Problems and warnings first, then everything else in its group.
+    const attention = d.checks.filter((c) => c.status === "fail" || c.status === "warn")
+      .sort((a, b) => (a.status === "fail" ? 0 : 1) - (b.status === "fail" ? 0 : 1));
+    const rest = d.checks.filter((c) => !attention.includes(c));
+    const groups = attention.length ? [el("div", { class: "group" }, el("h3", {}, "Needs attention"), ...attention.map(renderCheck))] : [];
+    for (const g of [...new Set(rest.map((c) => c.group))]) {
+      const items = rest.filter((c) => c.group === g);
       groups.push(el("div", { class: "group" }, el("h3", {}, g), ...items.map(renderCheck)));
     }
     $("diag-groups").replaceChildren(...groups);
@@ -351,26 +421,28 @@ async function loadConfig() {
 $("public-save").addEventListener("click", async (ev) => {
   const b = ev.currentTarget;
   b.disabled = true;
+  clearError(b);
   try {
     const r = await api("/api/settings", { name: NAME, public_address: $("public-addr").value.trim() });
     toast(r.message);
     $("diag-groups").replaceChildren();
     loadOverview();
-  } catch (e) { toast(e.message, true); } finally { b.disabled = false; }
+  } catch (e) { showError(b, e.message); } finally { b.disabled = false; }
 });
 $("cfg-save").addEventListener("click", async (ev) => {
   if (!confirm("Save server.cfg? The old version is kept as a backup.")) return;
   const b = ev.currentTarget;
   b.disabled = true;
+  clearError(b);
   try {
     const r = await api("/api/config", { name: NAME, text: $("cfg-text").value });
     toast(r.message);
-  } catch (e) { toast(e.message, true); } finally { b.disabled = false; }
+  } catch (e) { showError(b, e.message); } finally { b.disabled = false; }
 });
 
 // ---------------------------------------------------------------- start
 async function init() {
-  if (!TOKEN) { $("signin").hidden = false; $("srv-sub").textContent = "Not signed in"; return; }
+  if (!TOKEN) { signedOut(); return; }
   let r;
   try { r = await api("/api/instances"); } catch (e) { $("srv-sub").textContent = e.message; return; }
   $("demo-banner").hidden = !r.demo;
@@ -381,6 +453,7 @@ async function init() {
   NAME = r.instances[0].name;
   sel.addEventListener("change", () => { NAME = sel.value; $("diag-groups").replaceChildren(); loadOverview(); });
   await loadOverview();
+  if (START_TAB !== "overview") showTab(START_TAB);
   setInterval(() => { if (!document.hidden) loadOverview(); }, 10000);
 }
 init();

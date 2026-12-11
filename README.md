@@ -1,24 +1,26 @@
 # srcds-arm
 
-Run a **Counter-Strike: Source** dedicated server on **ARM64 Linux**, including the free
-Oracle Cloud Ampere A1 VM, with one command.
+Run a **Counter-Strike: Source** dedicated server on **Linux** with one command: on ARM64,
+including the free Oracle Cloud Ampere A1 VM, or on a normal x86_64 server such as a cheap VPS.
 
-Valve only ships the CS:S server for x86 PCs. srcds-arm runs it on ARM through
+Valve only ships the CS:S server for x86 PCs. On x86_64 srcds-arm runs it as is; on ARM it runs it through
 [box64](https://github.com/ptitSeb/box64), an x86-64 emulator, and handles all the setup that
 usually takes an afternoon of forum posts.
 
-> **Status: early (0.2.0).** The Windows setup runs a live public server (with a jailbreak add-on).
-> The ARM64 Linux scripts are written and unit-tested, but have not been run on a real Ampere VM
-> yet. Performance claims wait for benchmark numbers in [docs/perf/](docs/perf/README.md).
+> **Status: early (0.3.0).** The Windows setup runs a live public server (with a jailbreak add-on),
+> and the Linux installer has been run end to end on an x86_64 VPS. The ARM64 path is written and
+> unit-tested, but has not been run on a real Ampere VM yet. Performance claims wait for benchmark numbers in [docs/perf/](docs/perf/README.md).
 
 ## Features
 
-- **One command:** builds box64, downloads the game, creates a service, opens the firewall.
+- **One command:** downloads the game, creates a service, opens the firewall (and on ARM builds box64).
 - **No 32-bit layer:** runs the 64-bit CS:S server (Valve added it in 2025) and downloads it with the
   native ARM64 [DepotDownloader](https://github.com/SteamRE/DepotDownloader). No SteamCMD, box86 or
   armhf libraries needed.
 - **Tuned box64 profile** for srcds, switchable with `--box64 tuned|default` so the gain can be measured.
 - **Runs as a service:** `srcds@NAME` starts on boot, restarts on crash, and runs as an unprivileged user. Several servers can share one machine.
+- **Watchdog:** `srcds-watchdog@NAME` restarts a frozen server, installs Valve game updates after
+  warning players, and restarts the server once a day when nobody is on.
 - **Firewall handled:** opens the ports in iptables/ufw and saves them (Oracle images block game ports by default).
 - **SourceMod** (optional): Metamod:Source + SourceMod 1.12; upgrades keep your configs.
 - **FastDL** (optional): nginx serving compressed maps so players download custom maps quickly.
@@ -32,7 +34,8 @@ usually takes an afternoon of forum posts.
 
 ## Requirements
 
-- ARM64 (aarch64) Linux with Debian or Ubuntu (tested target: Ubuntu 24.04 on Oracle Ampere A1)
+- Debian or Ubuntu Linux on ARM64 (aarch64) or x86_64 (tested: Ubuntu 24.04 on a 2-core x86_64 VPS;
+  ARM target: Ubuntu 24.04 on Oracle Ampere A1)
 - 2 CPU cores and 4 GB RAM or more recommended; about 5 GB of disk
 - Root access (sudo)
 
@@ -58,12 +61,13 @@ sudo ./install.sh --name css --slots 24 --sourcemod
 | `--port PORT` | game port, UDP + TCP | `27015` |
 | `--slots N` | max players (1-64) | `24` |
 | `--map MAP` | start map | `de_dust2` |
-| `--arch x64\|x86` | 64-bit server, or 32-bit through box64's box32 mode as a fallback | `x64` |
-| `--box64 tuned\|default` | srcds-arm's box64 profile or box64 defaults | `tuned` |
+| `--arch x64\|x86` | 64-bit server, or the 32-bit one (on ARM through box64's box32 mode). SourceMod add-ons are most often built for 32-bit, so pick `x86` on x86_64 if you use them | `x64` |
+| `--box64 tuned\|default` | ARM only: srcds-arm's box64 profile or box64 defaults | `tuned` |
 | `--sourcemod` | install Metamod:Source + SourceMod | off |
 | `--sourcetv` | open the SourceTV port (game port + 5) | off |
 | `--fastdl` / `--fastdl-port` | serve custom content over HTTP | off / `27080` |
 | `--public-ip IP` | IP used in `sv_downloadurl` (auto-detected with `--fastdl`) | |
+| `--daily-restart HH:MM\|off` | watchdog restarts the server once a day at this time (server time zone) when nobody is on | `05:00` |
 | `--no-firewall` | leave iptables/ufw alone | |
 | `--no-start` | install without starting | |
 | `--no-admin` | do not install the admin panel | |
@@ -103,8 +107,8 @@ A web panel for running the server without the command line, installed by defaul
   message everyone, add bots, update game files, install SourceMod.
 - **Players:** kick or ban (1 hour, 1 day, 1 week or forever).
 - **Health check:** about 30 checks covering the game, reachability from the internet, the
-  machine, add-ons and security. Each check says in plain words what it is, what was found and how
-  to fix it. **Download report** saves it as a file with IP addresses and passwords hidden, so you
+  machine, add-ons and security. Problems come first. Each check says in plain words what it is,
+  what was found and how to fix it. **Download report** saves it as a file with IP addresses and passwords hidden, so you
   can share it when asking for help.
 - **Console:** the live server log and a box for console commands.
 - **Settings:** edit `server.cfg` in the browser. The old version is kept as a backup.
@@ -176,7 +180,9 @@ Takes about 35 minutes with these settings. Results and method: [docs/perf](docs
 | `/etc/srcds-arm/NAME.rcon` | RCON password (root/srcds only) |
 | `/etc/srcds-arm/srcds.box64rc` | box64 profile |
 | `/etc/srcds-arm/admin.token` | admin panel sign-in token (root only) |
-| `/opt/srcds-arm/` | toolkit, DepotDownloader, box64 source |
+| `/opt/srcds-arm/` | toolkit, DepotDownloader, box64 source (ARM) |
+| `/srv/srcds/steamcmd/` | SteamCMD, only for its current `steamclient.so` (x86_64) |
+| `/var/log/srcds-arm/watchdog-NAME.log` | what the watchdog did and why |
 
 ## Development
 

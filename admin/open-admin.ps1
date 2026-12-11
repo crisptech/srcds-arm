@@ -26,7 +26,7 @@ if (Test-Path $ConfigFile) {
 } else {
     Write-Host ""
     Write-Host "  First time setup (saved for next time)" -ForegroundColor Yellow
-    $ip = Read-Host "  Server public IP address (from the Oracle instance page)"
+    $ip = Read-Host "  Server public IP address (from your VPS provider or the Oracle instance page)"
     $user = Read-Host "  SSH user name [ubuntu]"
     if (-not $user) { $user = 'ubuntu' }
     $defKey = Join-Path $env:USERPROFILE '.ssh\oracle_css'

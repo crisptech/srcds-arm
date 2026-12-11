@@ -1,0 +1,191 @@
+#!/usr/bin/env python3
+"""Watchdog for a srcds-arm instance on Linux (srcds-watchdog@NAME.service), so the server can run
+for weeks without anyone looking after it. systemd already restarts a crashed server; every 30
+seconds this also:
+
+- restarts it when it stops answering for 2 minutes (frozen),
+- installs a Valve game update when the server reports one, after warning players,
+- restarts it once a day at a quiet hour when nobody is on (DAILY_RESTART in /etc/srcds-arm/NAME.env,
+  default 05:00 in the server's time zone; 'off' turns it off).
+
+A server stopped on purpose (systemctl stop, or Stop in the admin panel) is left stopped.
+The decisions are shared with the Windows watchdog (tools/watchdog_core.py).
+
+    srcds-watchdog NAME
+"""
+
+from __future__ import annotations
+
+import os
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent / "tools"))
+
+from srcds_query import Rcon  # noqa: E402
+from watchdog_core import Watchdog, make_log, parse_hhmm  # noqa: E402
+
+ETC_DIR = Path(os.environ.get("ETC_DIR", "/etc/srcds-arm"))
+LOG_DIR = Path(os.environ.get("SRCDS_LOG_DIR", "/var/log/srcds-arm"))
+KEEP_CHARS = 4_000_000
+
+
+def read_env(path: Path) -> dict:
+    out = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if line and not line.startswith("#") and "=" in line:
+            k, v = line.split("=", 1)
+            out[k.strip()] = v.strip().strip('"')
+    return out
+
+
+def run(cmd: list[str], timeout: float = 60) -> tuple[int, str]:
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True, errors="replace", timeout=timeout)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return -1, str(e)
+    return p.returncode, (p.stdout + p.stderr).strip()
+
+
+class LinuxEnv:
+    def __init__(self, name: str):
+        self.name = name
+        self.unit = f"srcds@{name}"
+        self.cfg = read_env(ETC_DIR / f"{name}.env")
+        self.port = int(self.cfg.get("PORT", "27015"))
+        self.cursor: str | None = None
+        self.total = 0          # characters of server output seen so far
+        self.buf = ""           # the newest of them (at most KEEP_CHARS)
+
+    def _show(self) -> dict:
+        code, out = run(["systemctl", "show", self.unit, "-p", "ActiveState,MainPID"])
+        return dict(line.split("=", 1) for line in out.splitlines() if "=" in line)
+
+    # stopped on purpose = systemd is not running it (a crash is restarted by systemd itself)
+    def flag_time(self) -> float | None:
+        return time.time() if self._show().get("ActiveState") == "inactive" else None
+
+    def clear_flag(self) -> None:
+        pass
+
+    def find(self):
+        d = self._show()
+        loop = d.get("ActiveState") in ("active", "activating", "reloading")
+        pid = int(d.get("MainPID", "0") or 0)
+        if pid <= 0:
+            return None, loop
+        return {"pid": pid, "created": self._started(pid)}, loop
+
+    @staticmethod
+    def _started(pid: int) -> float:
+        try:
+            ticks = int(Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[19])
+            boot = next(float(line.split()[1]) for line in Path("/proc/stat").read_text().splitlines()
+                        if line.startswith("btime "))
+            return boot + ticks / os.sysconf("SC_CLK_TCK")
+        except (OSError, ValueError, IndexError, StopIteration):
+            return time.time()
+
+    def start(self) -> None:
+        code, out = run(["systemctl", "start", self.unit], timeout=60)
+        if code != 0:
+            raise RuntimeError(out or "systemctl start failed")
+
+    def halt(self) -> None:
+        run(["systemctl", "stop", self.unit], timeout=60)
+
+    def kill_srcds(self, pid: int) -> None:
+        try:
+            os.kill(pid, signal.SIGKILL)   # systemd starts it again
+        except OSError:
+            pass
+
+    def _rcon(self, cmd: str) -> str:
+        password = (ETC_DIR / f"{self.name}.rcon").read_text().strip()
+        with Rcon("127.0.0.1", self.port, password, timeout=5) as r:
+            return r.command(cmd)
+
+    def status(self) -> str:
+        return self._rcon("status")
+
+    def say(self, msg: str) -> None:
+        try:
+            self._rcon(f"say {msg}")
+        except Exception:  # noqa: BLE001
+            pass
+
+    # The server's console output is in the journal; it is read as one growing text.
+    def console_size(self) -> int:
+        cmd = ["journalctl", "-u", self.unit, "-o", "cat", "--no-pager", "--show-cursor"]
+        cmd += ["--after-cursor", self.cursor] if self.cursor else ["-n", "0"]
+        code, out = run(cmd, timeout=30)
+        if code != 0:
+            return self.total
+        text, _, cur = out.rpartition("-- cursor: ")
+        if cur.strip():
+            self.cursor = cur.strip()
+            if self.total or text:   # the first read only finds where "now" is
+                text = text if text.endswith("\n") or not text else text + "\n"
+                self.buf = (self.buf + text)[-KEEP_CHARS:]
+                self.total += len(text)
+        return self.total
+
+    def console_read(self, offset: int) -> str:
+        start = len(self.buf) - (self.total - offset)
+        return self.buf[max(0, start):]
+
+    def rotate_console(self) -> None:
+        pass   # journald rotates on its own
+
+    def update_game(self) -> tuple[int, str]:
+        arch = "32" if self.cfg.get("ARCH") == "x86" else "64"
+        code, out = run([str(HERE / "fetch-game.sh"), self.cfg["GAMEDIR"], arch], timeout=3600)
+        lines = [ln.strip() for ln in out.splitlines() if ln.strip()]
+        return code, lines[-1] if lines else ""
+
+    # Helpers (FastDL, add-on services) are systemd services with their own restart.
+    def helper_scripts(self) -> list[str]:
+        return []
+
+    def python_cmdlines(self) -> list[str]:
+        return []
+
+    def run_helpers(self) -> None:
+        pass
+
+
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    if len(argv) != 1:
+        print("usage: srcds-watchdog NAME", file=sys.stderr)
+        return 2
+    name = argv[0]
+    if not (ETC_DIR / f"{name}.env").exists():
+        print(f"no instance '{name}' ({ETC_DIR / (name + '.env')} is missing)", file=sys.stderr)
+        return 2
+    env = LinuxEnv(name)
+    try:
+        restart_at = parse_hhmm(env.cfg.get("DAILY_RESTART", "05:00"))
+    except ValueError as e:
+        print(e, file=sys.stderr)
+        return 2
+    LOG_DIR.mkdir(parents=True, exist_ok=True)
+    log = make_log(LOG_DIR / f"watchdog-{name}.log")
+    log("watchdog started" + (f", daily restart at {restart_at[0]:02d}:{restart_at[1]:02d} when nobody is on"
+                              if restart_at else ", daily restart off"))
+    dog = Watchdog(env, restart_at, log)
+    while True:
+        try:
+            dog.tick(time.time())
+        except Exception as e:  # noqa: BLE001 - keep watching whatever happens
+            log(f"watchdog error (still watching): {e.__class__.__name__}: {e}")
+        time.sleep(30)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

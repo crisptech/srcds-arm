@@ -27,6 +27,9 @@ usually takes an afternoon of forum posts.
   the watchdog's quiet daily restart picks up new libraries instead.
 - **Firewall handled:** opens the ports in iptables/ufw and saves them (Oracle images block game ports by default).
 - **SourceMod** (optional): Metamod:Source + SourceMod 1.12; upgrades keep your configs.
+- **Real tick rates** (optional): CS:S ignores `-tickrate` and always runs at 66.7 ticks per second.
+  `--tickrate 100` builds and installs a small Metamod:Source plugin (`tickrate/`) that makes the
+  engine use the rate you ask for. Measured on a 2-core x86_64 VPS: 66.7 -> 100 ticks per second.
 - **FastDL** (optional): nginx serving compressed maps so players download custom maps quickly.
 - **Docker image** for arm64.
 - **Query and RCON tool:** `tools/srcds_query.py`, no dependencies, works from Windows too.
@@ -72,6 +75,7 @@ sudo ./install.sh --name css --slots 24 --sourcemod
 | `--fastdl` / `--fastdl-port` | serve custom content over HTTP | off / `27080` |
 | `--public-ip IP` | IP used in `sv_downloadurl` (auto-detected with `--fastdl`) | |
 | `--daily-restart HH:MM\|off` | watchdog restarts the server once a day at this time (server time zone) when nobody is on | `05:00` |
+| `--tickrate N` | ticks per second, 10-128. Anything but 66 needs `--sourcemod` and `--arch x86` on x86_64 (see [Tick rate](#tick-rate)) | `66` |
 | `--no-firewall` | leave iptables/ufw alone | |
 | `--no-start` | install without starting | |
 | `--no-admin` | do not install the admin panel | |
@@ -88,6 +92,7 @@ sudo systemctl restart srcds@css           # restart
 sudo /opt/srcds-arm/scripts/update.sh css  # update game files (after a Valve update)
 sudo /opt/srcds-arm/scripts/fastdl-sync.sh css  # after adding maps, with --fastdl
 sudo /opt/srcds-arm/scripts/backup.sh css  # back up player data now (also runs daily)
+sudo /opt/srcds-arm/scripts/tickrate.sh css 100  # change the tick rate (restart to apply)
 sudo cat /etc/srcds-arm/css.rcon           # RCON password
 ```
 
@@ -107,6 +112,32 @@ python3 tools/srcds_query.py stats 127.0.0.1:27015 --password-file /etc/srcds-ar
 
 Server settings go in `/srv/srcds/css/cstrike/cfg/server.cfg`. Extra launch options go in
 `EXTRA_ARGS` in `/etc/srcds-arm/css.env`.
+
+### Tick rate
+
+Counter-Strike: Source has always run at 66.7 ticks per second, whatever `-tickrate` says: the game
+code decides the rate, not the command line. Many servers that advertise 100 tick still run at 66.
+`scripts/tickrate.sh NAME RATE` (or `--tickrate` at install) makes a real change:
+
+1. builds `tickrate/tickrate_mm.cpp`, a small Metamod:Source plugin, against the Metamod:Source
+   build the server runs and Valve's CS:S headers (the first time it installs `g++-multilib` and
+   fetches about 40 MB of sources into `/opt/srcds-arm/tickrate/deps`);
+2. installs it to `cstrike/addons/tickrate/` with `addons/metamod/tickrate.vdf`;
+3. sets `TICKRATE` in `/etc/srcds-arm/NAME.env` (the launcher passes `-tickrate`) and
+   `sv_maxupdaterate` / `sv_maxcmdrate` in `server.cfg`, so players can send and receive at that rate.
+
+Restart the server, then check the console for `SV_ActivateServer: setting tickrate to 100.0`, or
+`stats` over RCON for an FPS near 100. `scripts/tickrate.sh NAME 66` removes the plugin again.
+It works with the 32-bit server (`--arch x86`) on x86_64; the 64-bit and ARM builds are not done yet.
+
+Measured on a 2-core x86_64 VPS (AMD EPYC), 32 SourceMod plugins, same map:
+
+| | 66 tick (before) | 100 tick (after) |
+|---|---|---|
+| server FPS, idle | 66.7 | 100.0 to 102.5 |
+| CPU, idle (one core) | 3.6% | 4.6% |
+| CPU, 16 bots (one core) | 39.6% | 38.1% |
+| memory | 249 MB | 247 MB |
 
 ## Admin panel
 
@@ -194,6 +225,7 @@ Takes about 35 minutes with these settings. Results and method: [docs/perf](docs
 | `/srv/srcds/steamcmd/` | SteamCMD, only for its current `steamclient.so` (x86_64) |
 | `/var/log/srcds-arm/watchdog-NAME.log` | what the watchdog did and why |
 | `/var/backups/srcds-arm/NAME/` | daily backups, newest 7 (root only) |
+| `/srv/srcds/NAME/cstrike/addons/tickrate/` | tick rate plugin (only with `--tickrate`) |
 
 ## Development
 

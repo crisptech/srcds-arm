@@ -57,6 +57,10 @@ args=(
   +map "$MAP"
   +exec srcds-arm.cfg
 )
+# TICKRATE (scripts/tickrate.sh): the game only honours -tickrate with the tickrate plugin installed.
+if [ -n "${TICKRATE:-}" ] && [ "${TICKRATE}" != 66 ]; then
+  args+=(-tickrate "$TICKRATE")
+fi
 
 # EXTRA_ARGS is intentionally word-split so it can hold several arguments.
 if native_x86; then

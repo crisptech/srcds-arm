@@ -28,6 +28,7 @@ START=1
 ADMIN=1
 SKIP_DOWNLOAD=0
 DAILY_RESTART="05:00"
+TICKRATE="66"
 
 usage() {
   cat <<EOF
@@ -48,6 +49,8 @@ Usage: sudo ./install.sh [options]
   --public-ip IP       public IP for sv_downloadurl (auto-detected with --fastdl if omitted)
   --daily-restart HH:MM  watchdog restarts the server once a day at this time when nobody is on,
                        or 'off' (default: ${DAILY_RESTART}, server time zone)
+  --tickrate N         server tick rate, 10..128 (default: 66, the game's own). Other rates need
+                       --sourcemod and --arch x86 on x86_64: builds the tickrate plugin (tickrate/)
   --no-firewall        do not touch iptables/ufw
   --no-start           install everything but do not start the service
   --no-admin           do not install the admin panel (srcds-admin, 127.0.0.1 only)
@@ -72,6 +75,7 @@ while [ $# -gt 0 ]; do
     --fastdl-port) FASTDL_PORT="$2"; shift 2;;
     --public-ip) PUBLIC_IP="$2"; shift 2;;
     --daily-restart) DAILY_RESTART="$2"; shift 2;;
+    --tickrate) TICKRATE="$2"; shift 2;;
     --no-firewall) FIREWALL=0; shift;;
     --no-start) START=0; shift;;
     --no-admin) ADMIN=0; shift;;
@@ -91,6 +95,12 @@ if [ "$SLOTS" -lt 1 ] || [ "$SLOTS" -gt 64 ]; then die "--slots must be 1..64"; 
 case "$MAP" in ''|*[!A-Za-z0-9_-]*) die "invalid map name '$MAP'";; esac
 case "$DAILY_RESTART" in off|[0-9]:[0-5][0-9]|[01][0-9]:[0-5][0-9]|2[0-3]:[0-5][0-9]) ;;
   *) die "--daily-restart must look like 05:00 or be 'off'";; esac
+case "$TICKRATE" in ''|*[!0-9]*) die "--tickrate must be a whole number from 10 to 128";; esac
+if [ "$TICKRATE" -lt 10 ] || [ "$TICKRATE" -gt 128 ]; then die "--tickrate must be 10..128"; fi
+if [ "$TICKRATE" != 66 ]; then
+  [ "$SOURCEMOD" = 1 ] || die "--tickrate other than 66 needs --sourcemod (the tickrate plugin runs on Metamod:Source)"
+  if [ "$ARCH" != x86 ] || [ "$(uname -m)" != x86_64 ]; then die "--tickrate other than 66 works with --arch x86 on an x86_64 machine only"; fi
+fi
 
 GAMEDIR="${SRCDS_HOME}/${NAME}"
 TV_PORT=$((PORT + 5))
@@ -159,7 +169,7 @@ install_toolkit() {
   log "installing toolkit to ${OPT_DIR}"
   mkdir -p "$OPT_DIR" "$ETC_DIR"
   local d
-  for d in scripts tools bench box64 systemd fastdl admin; do
+  for d in scripts tools bench box64 systemd fastdl admin tickrate; do
     rm -rf "${OPT_DIR:?}/$d"
     cp -R "$HERE/$d" "$OPT_DIR/$d"
   done
@@ -251,6 +261,8 @@ FASTDL=${FASTDL}
 FASTDL_PORT=${FASTDL_PORT}
 # Watchdog: restart once a day at this time (server time zone) when nobody is on, or 'off'
 DAILY_RESTART=${DAILY_RESTART}
+# Tick rate (scripts/tickrate.sh NAME RATE changes it; other than 66 needs the tickrate plugin)
+TICKRATE=${TICKRATE}
 # Extra srcds arguments, e.g. EXTRA_ARGS="+sv_lan 0 +sv_pure 1"
 EXTRA_ARGS=
 EOF
@@ -386,4 +398,8 @@ setup_firewall
 install_service
 install_admin
 [ "$SOURCEMOD" = 1 ] && "$OPT_DIR/scripts/sourcemod.sh" "$NAME"
+if [ "$SOURCEMOD" = 1 ]; then
+  "$OPT_DIR/scripts/tickrate.sh" "$NAME" "$TICKRATE"
+  [ "$TICKRATE" = 66 ] || [ "$START" != 1 ] || systemctl restart "srcds@${NAME}"
+fi
 summary

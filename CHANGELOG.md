@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## Unreleased
 
+- Real tick rates: CS:S ignores `-tickrate` and always runs at 66.7. New `--tickrate N` install option and `scripts/tickrate.sh NAME N` build and install a small Metamod:Source plugin that makes the engine use the rate you ask for, and set `sv_maxupdaterate`/`sv_maxcmdrate` to match. On the live server (2-core x86_64 VPS, 32-bit server, 32 SourceMod plugins): console now says "setting tickrate to 100.0", server FPS 66.7 -> 100 to 102, CPU with 16 bots 39.6% -> 38.1% of one core, memory unchanged (247 MB). Works with `--arch x86` on x86_64 for now.
+
 ## 0.4.0 - 2026-12-13
 
 - Daily backups (`srcds-backup@NAME.timer`, 04:30): the SourceMod databases (copied safely while the server runs and integrity-checked), plugin data, SourceMod configs and `cfg/`, kept for 7 days in `/var/backups/srcds-arm/NAME/`. Run one by hand with `scripts/backup.sh NAME`. On the live jailbreak server: 3 databases, 46 KB, 0.2 s, and a restore test gave the same row count in all 7 tables.

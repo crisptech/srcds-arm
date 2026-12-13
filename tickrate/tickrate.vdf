@@ -1,0 +1,5 @@
+"Metamod Plugin"
+{
+	"alias"		"tickrate"
+	"file"		"addons/tickrate/bin/tickrate_mm"
+}

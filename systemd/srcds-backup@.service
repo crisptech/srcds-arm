@@ -1,0 +1,10 @@
+[Unit]
+Description=srcds-arm backup of %i player data and settings
+Documentation=https://github.com/crisptech/srcds-arm
+
+[Service]
+Type=oneshot
+# Root: reads the server's databases and writes /var/backups/srcds-arm/%i/ (root only).
+ExecStart=/opt/srcds-arm/scripts/backup.sh %i
+Nice=10
+IOSchedulingClass=idle

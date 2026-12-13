@@ -326,8 +326,16 @@ setup_fastdl() {
 install_service() {
   install -m 644 "$HERE/systemd/srcds@.service" /etc/systemd/system/srcds@.service
   install -m 644 "$HERE/systemd/srcds-watchdog@.service" /etc/systemd/system/srcds-watchdog@.service
+  install -m 644 "$HERE/systemd/srcds-backup@.service" /etc/systemd/system/srcds-backup@.service
+  install -m 644 "$HERE/systemd/srcds-backup@.timer" /etc/systemd/system/srcds-backup@.timer
+  if [ -d /etc/needrestart ]; then
+    # automatic upgrades must not restart the game server mid-game
+    install -d /etc/needrestart/conf.d
+    install -m 644 "$HERE/systemd/needrestart-srcds-arm.conf" /etc/needrestart/conf.d/srcds-arm.conf
+  fi
   systemctl daemon-reload
   systemctl enable "srcds@${NAME}" "srcds-watchdog@${NAME}" >/dev/null 2>&1
+  systemctl enable --now "srcds-backup@${NAME}.timer" >/dev/null 2>&1
   if [ "$START" = 1 ]; then
     log "starting srcds@${NAME} and its watchdog"
     systemctl restart "srcds@${NAME}"

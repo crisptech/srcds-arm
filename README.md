@@ -7,7 +7,7 @@ Valve only ships the CS:S server for x86 PCs. On x86_64 srcds-arm runs it as is;
 [box64](https://github.com/ptitSeb/box64), an x86-64 emulator, and handles all the setup that
 usually takes an afternoon of forum posts.
 
-> **Status: early (0.3.0).** The Windows setup runs a live public server (with a jailbreak add-on),
+> **Status: early (0.4.0).** The Windows setup runs a live public server (with a jailbreak add-on),
 > and the Linux installer has been run end to end on an x86_64 VPS. The ARM64 path is written and
 > unit-tested, but has not been run on a real Ampere VM yet. Performance claims wait for benchmark numbers in [docs/perf/](docs/perf/README.md).
 
@@ -21,6 +21,10 @@ usually takes an afternoon of forum posts.
 - **Runs as a service:** `srcds@NAME` starts on boot, restarts on crash, and runs as an unprivileged user. Several servers can share one machine.
 - **Watchdog:** `srcds-watchdog@NAME` restarts a frozen server, installs Valve game updates after
   warning players, and restarts the server once a day when nobody is on.
+- **Daily backups:** `srcds-backup@NAME.timer` saves the SourceMod databases (player data such as
+  wallets and stats), plugin data and configs every night and keeps the last 7.
+- **No surprise restarts:** Ubuntu's automatic upgrades no longer restart the game server mid-game;
+  the watchdog's quiet daily restart picks up new libraries instead.
 - **Firewall handled:** opens the ports in iptables/ufw and saves them (Oracle images block game ports by default).
 - **SourceMod** (optional): Metamod:Source + SourceMod 1.12; upgrades keep your configs.
 - **FastDL** (optional): nginx serving compressed maps so players download custom maps quickly.
@@ -83,8 +87,14 @@ journalctl -u srcds@css -f                 # live server console output
 sudo systemctl restart srcds@css           # restart
 sudo /opt/srcds-arm/scripts/update.sh css  # update game files (after a Valve update)
 sudo /opt/srcds-arm/scripts/fastdl-sync.sh css  # after adding maps, with --fastdl
+sudo /opt/srcds-arm/scripts/backup.sh css  # back up player data now (also runs daily)
 sudo cat /etc/srcds-arm/css.rcon           # RCON password
 ```
+
+To restore a backup, stop the server, unpack the archive and copy `sqlite/*.sq3` into
+`cstrike/addons/sourcemod/data/sqlite/` and the other folders over `cstrike/`, then
+`sudo chown -R srcds:srcds /srv/srcds/css` and start it again. Copy archives off the server now
+and then (`scp`), so a lost server does not take its backups with it.
 
 Query and RCON from anywhere with Python 3:
 
@@ -183,6 +193,7 @@ Takes about 35 minutes with these settings. Results and method: [docs/perf](docs
 | `/opt/srcds-arm/` | toolkit, DepotDownloader, box64 source (ARM) |
 | `/srv/srcds/steamcmd/` | SteamCMD, only for its current `steamclient.so` (x86_64) |
 | `/var/log/srcds-arm/watchdog-NAME.log` | what the watchdog did and why |
+| `/var/backups/srcds-arm/NAME/` | daily backups, newest 7 (root only) |
 
 ## Development
 

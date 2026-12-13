@@ -4,6 +4,13 @@ All notable changes to this project are documented here.
 
 ## Unreleased
 
+## 0.4.0 - 2026-12-13
+
+- Daily backups (`srcds-backup@NAME.timer`, 04:30): the SourceMod databases (copied safely while the server runs and integrity-checked), plugin data, SourceMod configs and `cfg/`, kept for 7 days in `/var/backups/srcds-arm/NAME/`. Run one by hand with `scripts/backup.sh NAME`. On the live jailbreak server: 3 databases, 46 KB, 0.2 s, and a restore test gave the same row count in all 7 tables.
+- Fixed: Ubuntu's automatic upgrades restarted the game server mid-game when a library it uses was updated (seen live: a `libstdc++6` update restarted it at 06:41; nobody was on that time, but anyone on would have been dropped). The installer now tells needrestart to leave the server and its watchdog alone; the watchdog's daily restart loads the new libraries when nobody is on.
+
+- Fixed: `open-admin.cmd` saved an empty server address when the first question was skipped, then failed on every run. It now asks again until it gets an address, and re-asks if the saved one is empty.
+
 ## 0.3.0 - 2026-12-11
 
 - The Linux installer now also runs on normal x86_64 servers (any cheap VPS), where srcds runs natively without box64. Tested on a 2-core x86_64 VPS with Ubuntu 24.04: clean install with SourceMod and FastDL in 67 s, server answering 5 s later.

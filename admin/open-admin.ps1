@@ -21,12 +21,18 @@ function Stop-WithError($msg) {
 
 # ---- settings -------------------------------------------------------------
 if ($Reset -and (Test-Path $ConfigFile)) { Remove-Item $ConfigFile }
+$cfg = $null
 if (Test-Path $ConfigFile) {
     $cfg = Get-Content $ConfigFile -Raw | ConvertFrom-Json
-} else {
+    if (-not "$($cfg.host)".Trim()) { $cfg = $null }   # saved without an address: ask again
+}
+if (-not $cfg) {
     Write-Host ""
     Write-Host "  First time setup (saved for next time)" -ForegroundColor Yellow
-    $ip = Read-Host "  Server public IP address (from your VPS provider or the Oracle instance page)"
+    do {
+        $ip = Read-Host "  Server public IP address (from your VPS provider or the Oracle instance page)"
+        if (-not $ip.Trim()) { Write-Host "  The address is needed, for example 203.0.113.10." -ForegroundColor Yellow }
+    } until ($ip.Trim())
     $user = Read-Host "  SSH user name [ubuntu]"
     if (-not $user) { $user = 'ubuntu' }
     $defKey = Join-Path $env:USERPROFILE '.ssh\oracle_css'
